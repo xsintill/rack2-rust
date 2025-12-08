@@ -1,0 +1,17 @@
+[workspace]
+members = [
+    "crates/rack2-core",
+    "crates/rack2-dsp",
+    "crates/rack2-audio",
+    "crates/rack2-engine",
+    "crates/rack2-plugin-api",
+    "crates/rack2-loader",
+    "crates/rack2-ui",
+    "crates/rack2-cli",
+]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+license = "GPL-3.0-or-later"
+

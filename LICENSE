@@ -1,0 +1,9 @@
+GNU GENERAL PUBLIC LICENSE
+Version 3, 29 June 2007
+
+Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>
+
+Everyone is permitted to copy and distribute verbatim copies of this license document, but changing it is not allowed.
+
+<The full GPL-3.0 text is long. For brevity in this scaffold, we will include the SPDX identifier in crate manifests and replace this file with the complete GPLv3 text before the first release.>
+

@@ -1,0 +1,11 @@
+[package]
+name = "rack2-engine"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+rack2-core = { path = "../rack2-core" }
+rack2-dsp = { path = "../rack2-dsp" }
+rack2-plugin-api = { path = "../rack2-plugin-api" }
+
