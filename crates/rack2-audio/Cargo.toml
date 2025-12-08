@@ -5,5 +5,6 @@ edition = "2021"
 license = "GPL-3.0-or-later"
 
 [dependencies]
+cpal = "0.16.0"
 rack2-engine = { path = "../rack2-engine" }
 

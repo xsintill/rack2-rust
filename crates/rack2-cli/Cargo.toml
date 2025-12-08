@@ -9,6 +9,7 @@ rack2-engine = { path = "../rack2-engine" }
 rack2-core = { path = "../rack2-core" }
 rack2-audio = { path = "../rack2-audio" }
 rack2-loader = { path = "../rack2-loader" }
+hound = "3.5.1"
 
 [[bin]]
 name = "rack2-cli"
