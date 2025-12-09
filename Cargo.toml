@@ -7,7 +7,7 @@ members = [
     "crates/rack2-plugin-api",
     "crates/rack2-loader",
     "crates/rack2-ui",
-    "crates/rack2-cli",
+    "crates/rack2-cli", "crates/rack2-gui",
 ]
 resolver = "2"
 

@@ -1,0 +1,76 @@
+{
+  "modules": [
+    {
+      "id": 1,
+      "kind": "MidiInput",
+      "params": {}
+    },
+    {
+      "id": 2,
+      "kind": "SineOsc",
+      "params": {
+        "0": 261.63
+      }
+    },
+    {
+      "id": 3,
+      "kind": "ADSR",
+      "params": {
+        "0": 0.01,
+        "1": 0.1,
+        "2": 0.5,
+        "3": 0.5
+      }
+    },
+    {
+      "id": 4,
+      "kind": "VCA",
+      "params": {
+        "0": 1.0
+      }
+    },
+    {
+      "id": 5,
+      "kind": "AudioOutput",
+      "params": {}
+    }
+  ],
+  "cables": [
+    {
+      "from_module": 1,
+      "from_port": 0,
+      "to_module": 2,
+      "to_port": 0
+    },
+    {
+      "from_module": 1,
+      "from_port": 1,
+      "to_module": 3,
+      "to_port": 0
+    },
+    {
+      "from_module": 2,
+      "from_port": 0,
+      "to_module": 4,
+      "to_port": 0
+    },
+    {
+      "from_module": 3,
+      "from_port": 0,
+      "to_module": 4,
+      "to_port": 1
+    },
+    {
+      "from_module": 4,
+      "from_port": 0,
+      "to_module": 5,
+      "to_port": 0
+    },
+    {
+      "from_module": 4,
+      "from_port": 0,
+      "to_module": 5,
+      "to_port": 1
+    }
+  ]
+}

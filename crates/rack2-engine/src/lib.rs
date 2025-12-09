@@ -43,6 +43,24 @@ impl Engine {
         self.modules.get_mut(index)
     }
 
+    pub fn num_modules(&self) -> usize {
+        self.modules.len()
+    }
+
+    pub fn modules(&self) -> &[Box<dyn Module + Send>] {
+        &self.modules
+    }
+
+    pub fn modules_mut(&mut self) -> &mut Vec<Box<dyn Module + Send>> {
+        &mut self.modules
+    }
+
+    pub fn clear(&mut self) {
+        self.modules.clear();
+        self.graph.cables.clear();
+        self.audio_output_module = None;
+    }
+
     pub fn set_audio_output_module(&mut self, module_idx: usize) {
         if module_idx < self.modules.len() {
             self.audio_output_module = Some(module_idx);
@@ -51,6 +69,16 @@ impl Engine {
 
     pub fn add_cable(&mut self, from_module: u32, from_port: u32, to_module: u32, to_port: u32) {
         self.graph.cables.push(Cable { from_module, from_port, to_module, to_port });
+    }
+
+    pub fn remove_cable(&mut self, index: usize) {
+        if index < self.graph.cables.len() {
+            self.graph.cables.remove(index);
+        }
+    }
+
+    pub fn cables(&self) -> &[Cable] {
+        &self.graph.cables
     }
 
     pub fn process_block(&mut self) -> &[f32] {

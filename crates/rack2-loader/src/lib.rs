@@ -4,6 +4,7 @@ use rack2_dsp::{
     env::ADSR,
     filter::VCF,
     lfo::LFO,
+    midi::MidiInput,
     osc::SineOsc,
     output::AudioOutput,
     seq::Sequencer,
@@ -34,6 +35,7 @@ pub fn load_from_json(json: &str, engine: &mut Engine) -> Result<(), String> {
             "VCA" => Box::new(VCA::new()),
             "LFO" => Box::new(LFO::new()),
             "Sequencer" => Box::new(Sequencer::new()),
+            "MidiInput" => Box::new(MidiInput::new()),
             "AudioOutput" => Box::new(AudioOutput::new()),
             _ => return Err(format!("Unknown module type: {}", mod_def.kind)),
         };

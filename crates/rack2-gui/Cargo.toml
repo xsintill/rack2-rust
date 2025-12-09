@@ -1,0 +1,19 @@
+[package]
+name = "rack2-gui"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+eframe = "0.27"
+egui = "0.27"
+rack2-core = { path = "../rack2-core" }
+rack2-engine = { path = "../rack2-engine" }
+rack2-dsp = { path = "../rack2-dsp" }
+rack2-audio = { path = "../rack2-audio" }
+rack2-loader = { path = "../rack2-loader" }
+rack2-plugin-api = { path = "../rack2-plugin-api" }
+cpal = "0.15"
+serde_json = "1.0"
+midir = "0.9"
+crossbeam-channel = "0.5"

@@ -7,6 +7,7 @@ pub mod amp;
 pub mod env;
 pub mod filter;
 pub mod lfo;
+pub mod midi;
 pub mod osc;
 pub mod output;
 pub mod seq;

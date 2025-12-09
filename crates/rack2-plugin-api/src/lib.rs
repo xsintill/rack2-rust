@@ -12,12 +12,10 @@ pub trait Module {
     fn get_input_buffer(&mut self, port: usize) -> Option<&mut [f32]>;
     // Returns the buffer for the given output port index
     fn get_output_buffer(&mut self, port: usize) -> Option<&mut [f32]>;
-
+    
     // Channel handling for Polyphony
     fn set_input_channels(&mut self, port: usize, channels: usize) {}
-    fn get_output_channels(&self, port: usize) -> usize {
-        1
-    }
+    fn get_output_channels(&self, port: usize) -> usize { 1 }
 
     // Parameter access
     fn get_param(&self, param: usize) -> f32;
