@@ -23,11 +23,11 @@ pub fn load_from_json(json: &str, engine: &mut Engine) -> Result<(), String> {
     for mod_def in &patch.modules {
         let mut module: Box<dyn Module + Send> = match mod_def.kind.as_str() {
             "SineOsc" => {
-                let freq = mod_def.params.get(&0).copied().unwrap_or(440.0);
+                let freq = mod_def.params.get("Freq").copied().unwrap_or(440.0);
                 Box::new(SineOsc::new(freq))
             }
             "Gain" => {
-                let level = mod_def.params.get(&0).copied().unwrap_or(1.0);
+                let level = mod_def.params.get("Level").copied().unwrap_or(1.0);
                 Box::new(Gain::new(level))
             }
             "VCF" => Box::new(VCF::new()),
@@ -41,12 +41,20 @@ pub fn load_from_json(json: &str, engine: &mut Engine) -> Result<(), String> {
         };
 
         // Apply parameters
-        for (pid, val) in &mod_def.params {
-            module.set_param(*pid, *val);
+        for (name, val) in &mod_def.params {
+            for i in 0..module.num_params() {
+                if module.param_name(i) == *name {
+                    module.set_param(i, *val);
+                    break;
+                }
+            }
         }
 
         let engine_id = engine.register_module(module);
         id_map.insert(mod_def.id, engine_id);
+
+        // Set position from patch
+        engine.set_module_position(engine_id, mod_def.row, mod_def.position);
 
         if mod_def.kind == "AudioOutput" {
             engine.set_audio_output_module(engine_id);

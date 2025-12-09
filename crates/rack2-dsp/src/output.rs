@@ -6,9 +6,7 @@ pub struct AudioOutput {
 
 impl AudioOutput {
     pub fn new() -> Self {
-        Self {
-            input_buffer: vec![0.0; 64],
-        }
+        Self { input_buffer: vec![0.0; 64] }
     }
 }
 
@@ -34,6 +32,10 @@ impl Module for AudioOutput {
 
     fn num_params(&self) -> usize {
         0
+    }
+
+    fn hp(&self) -> usize {
+        10
     }
 
     fn get_input_buffer(&mut self, port: usize) -> Option<&mut [f32]> {

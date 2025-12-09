@@ -101,6 +101,10 @@ impl Module for SineOsc {
         1
     }
 
+    fn hp(&self) -> usize {
+        14
+    }
+
     fn get_param(&self, param: usize) -> f32 {
         if param == 0 {
             self.freq_hz
@@ -112,6 +116,13 @@ impl Module for SineOsc {
     fn set_param(&mut self, param: usize, value: f32) {
         if param == 0 {
             self.freq_hz = value;
+        }
+    }
+
+    fn param_name(&self, param: usize) -> String {
+        match param {
+            0 => "Freq".to_string(),
+            _ => format!("{}", param),
         }
     }
 }

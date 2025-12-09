@@ -1,6 +1,6 @@
+use crate::util::SchmittTrigger;
 use rack2_plugin_api::Module;
 use std::f32::consts::PI;
-use crate::util::SchmittTrigger;
 
 pub struct LFO {
     phase: f32,
@@ -37,12 +37,24 @@ impl Module for LFO {
 
     fn process_block(&mut self, block_size: usize, sample_rate: f32) {
         // Resize buffers if needed
-        if self.fm_input.len() != block_size { self.fm_input.resize(block_size, 0.0); }
-        if self.reset_input.len() != block_size { self.reset_input.resize(block_size, 0.0); }
-        if self.sine_output.len() != block_size { self.sine_output.resize(block_size, 0.0); }
-        if self.tri_output.len() != block_size { self.tri_output.resize(block_size, 0.0); }
-        if self.saw_output.len() != block_size { self.saw_output.resize(block_size, 0.0); }
-        if self.sqr_output.len() != block_size { self.sqr_output.resize(block_size, 0.0); }
+        if self.fm_input.len() != block_size {
+            self.fm_input.resize(block_size, 0.0);
+        }
+        if self.reset_input.len() != block_size {
+            self.reset_input.resize(block_size, 0.0);
+        }
+        if self.sine_output.len() != block_size {
+            self.sine_output.resize(block_size, 0.0);
+        }
+        if self.tri_output.len() != block_size {
+            self.tri_output.resize(block_size, 0.0);
+        }
+        if self.saw_output.len() != block_size {
+            self.saw_output.resize(block_size, 0.0);
+        }
+        if self.sqr_output.len() != block_size {
+            self.sqr_output.resize(block_size, 0.0);
+        }
 
         let dt = 1.0 / sample_rate;
 
@@ -78,7 +90,7 @@ impl Module for LFO {
             // Or simpler: 2 * abs(2 * phase - 1) - 1 ...
             // Let's align it with Sine? Sine starts at 0 going up.
             // Tri starts at 0 going up?
-            // Standard: 
+            // Standard:
             // 0.0-0.25: 0 to 5
             // 0.25-0.75: 5 to -5
             // 0.75-1.0: -5 to 0
@@ -124,7 +136,11 @@ impl Module for LFO {
     }
 
     fn num_params(&self) -> usize {
-        1 // Freq
+        1
+    }
+
+    fn hp(&self) -> usize {
+        14
     }
 
     fn get_param(&self, param: usize) -> f32 {
@@ -138,6 +154,13 @@ impl Module for LFO {
     fn set_param(&mut self, param: usize, value: f32) {
         if param == 0 {
             self.freq = value;
+        }
+    }
+
+    fn param_name(&self, param: usize) -> String {
+        match param {
+            0 => "Freq".to_string(),
+            _ => format!("{}", param),
         }
     }
 }

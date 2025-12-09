@@ -58,6 +58,10 @@ impl Module for Gain {
         1
     }
 
+    fn hp(&self) -> usize {
+        14
+    }
+
     fn get_param(&self, param: usize) -> f32 {
         if param == 0 {
             self.level
@@ -69,6 +73,13 @@ impl Module for Gain {
     fn set_param(&mut self, param: usize, value: f32) {
         if param == 0 {
             self.level = value;
+        }
+    }
+
+    fn param_name(&self, param: usize) -> String {
+        match param {
+            0 => "Level".to_string(),
+            _ => format!("{}", param),
         }
     }
 }
@@ -146,6 +157,10 @@ impl Module for VCA {
         1 // Level
     }
 
+    fn hp(&self) -> usize {
+        14
+    }
+
     fn get_param(&self, param: usize) -> f32 {
         if param == 0 {
             self.level
@@ -157,6 +172,13 @@ impl Module for VCA {
     fn set_param(&mut self, param: usize, value: f32) {
         if param == 0 {
             self.level = value;
+        }
+    }
+
+    fn param_name(&self, param: usize) -> String {
+        match param {
+            0 => "Level".to_string(),
+            _ => format!("{}", param),
         }
     }
 }

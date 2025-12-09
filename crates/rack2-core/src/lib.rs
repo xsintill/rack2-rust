@@ -53,7 +53,11 @@ pub mod patch {
         pub id: ModuleId,
         pub kind: String,
         #[serde(default)]
-        pub params: HashMap<usize, f32>,
+        pub params: HashMap<String, f32>,
+        #[serde(default)]
+        pub row: usize,
+        #[serde(default)]
+        pub position: usize,
     }
 
     #[derive(Debug, Default, Clone, Serialize, Deserialize)]

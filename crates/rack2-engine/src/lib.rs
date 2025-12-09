@@ -9,11 +9,12 @@ use std::collections::HashMap;
 
 pub struct Engine {
     graph: Graph,
-    patch: Patch,
+    _patch: Patch,
     clock: SampleClock,
     sample_rate: SampleRate,
     block_size: BlockSize,
     modules: Vec<Box<dyn Module + Send>>,
+    pub module_positions: Vec<(usize, usize)>, // (row, hp)
     output_buffer: Vec<f32>,
     audio_output_module: Option<usize>,
 }
@@ -23,20 +24,94 @@ impl Engine {
         let block_size = 64;
         Self {
             graph,
-            patch,
+            _patch: patch,
             clock: SampleClock::default(),
             sample_rate: SampleRate(44100),
             block_size: BlockSize(block_size),
             modules: Vec::new(),
+            module_positions: Vec::new(),
             output_buffer: vec![0.0; block_size],
             audio_output_module: None,
         }
     }
 
     pub fn register_module(&mut self, m: Box<dyn Module + Send>) -> usize {
+        // Auto-layout: Place at the end of row 0
+        let mut next_hp = 0;
+        for (i, (row, hp)) in self.module_positions.iter().enumerate() {
+            if *row == 0 {
+                let w = self.modules[i].hp();
+                if hp + w > next_hp {
+                    next_hp = hp + w;
+                }
+            }
+        }
+
         let id = self.modules.len();
         self.modules.push(m);
+        self.module_positions.push((0, next_hp));
         id
+    }
+
+    pub fn set_module_position(&mut self, index: usize, row: usize, hp: usize) {
+        if index >= self.modules.len() {
+            return;
+        }
+
+        // 1. Snapshot current layout
+        let width = self.modules[index].hp();
+
+        // 2. Identify collisions in target row
+        // Forbidden range: [hp, hp + width)
+        // We look for any module (excluding self) that overlaps this range.
+
+        let mut colliding_indices = Vec::new();
+        for (i, (r, p)) in self.module_positions.iter().enumerate() {
+            if i == index {
+                continue;
+            }
+            if *r == row {
+                let w = self.modules[i].hp();
+                // Overlap: Start < End_new && Start_new < End
+                if *p < hp + width && hp < p + w {
+                    colliding_indices.push(i);
+                }
+            }
+        }
+
+        // 3. Resolve collisions
+        if !colliding_indices.is_empty() {
+            // Find leftmost colliding module
+            // We need to compare positions.
+            // We can't sort colliding_indices directly by position without looking up positions.
+            colliding_indices.sort_by_key(|&i| self.module_positions[i].1);
+
+            let first_idx = colliding_indices[0];
+            let first_pos = self.module_positions[first_idx].1;
+
+            // Calculate shift required to move first_idx to hp + width
+            // We want first_pos_new = hp + width
+            // shift = (hp + width) - first_pos
+            // Since it overlaps, hp + width > first_pos, so shift > 0.
+
+            let shift = (hp + width).saturating_sub(first_pos);
+
+            if shift > 0 {
+                // Apply shift to first_idx and ALL modules to its right in the same row
+                // "To its right" means start_pos >= first_pos
+                for (i, (r, p)) in self.module_positions.iter_mut().enumerate() {
+                    if i == index {
+                        continue;
+                    }
+                    if *r == row && *p >= first_pos {
+                        *p += shift;
+                    }
+                }
+            }
+        }
+
+        // 4. Update self
+        self.module_positions[index] = (row, hp);
     }
 
     pub fn get_module_mut(&mut self, index: usize) -> Option<&mut Box<dyn Module + Send>> {
@@ -57,6 +132,7 @@ impl Engine {
 
     pub fn clear(&mut self) {
         self.modules.clear();
+        self.module_positions.clear();
         self.graph.cables.clear();
         self.audio_output_module = None;
     }
@@ -79,6 +155,29 @@ impl Engine {
 
     pub fn cables(&self) -> &[Cable] {
         &self.graph.cables
+    }
+
+    pub fn to_patch(&self) -> Patch {
+        let mut modules = Vec::new();
+        for (i, module) in self.modules.iter().enumerate() {
+            let mut params = HashMap::new();
+            for p in 0..module.num_params() {
+                params.insert(module.param_name(p), module.get_param(p));
+            }
+
+            let (row, hp) =
+                if i < self.module_positions.len() { self.module_positions[i] } else { (0, 0) };
+
+            modules.push(rack2_core::patch::ModuleDef {
+                id: i as u32,
+                kind: module.name().to_string(),
+                params,
+                row,
+                position: hp,
+            });
+        }
+
+        Patch { name: "Patch".to_string(), modules, cables: self.graph.cables.clone() }
     }
 
     pub fn process_block(&mut self) -> &[f32] {

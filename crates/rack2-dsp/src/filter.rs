@@ -117,6 +117,10 @@ impl Module for VCF {
         2
     }
 
+    fn hp(&self) -> usize {
+        14
+    }
+
     fn get_param(&self, param: usize) -> f32 {
         match param {
             0 => self.freq,
@@ -130,6 +134,14 @@ impl Module for VCF {
             0 => self.freq = value,
             1 => self.res = value,
             _ => {}
+        }
+    }
+
+    fn param_name(&self, param: usize) -> String {
+        match param {
+            0 => "Freq".to_string(),
+            1 => "Res".to_string(),
+            _ => format!("{}", param),
         }
     }
 }

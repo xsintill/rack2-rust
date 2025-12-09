@@ -1,4 +1,4 @@
-use eframe::egui::{self, Color32, Pos2, Stroke};
+use eframe::egui::{self, Color32, Key, Pos2, Stroke};
 use midir::{Ignore, MidiInput, MidiInputConnection};
 use rack2_audio::{realtime::CpalBackend, AudioBackend};
 use rack2_core::{graph::Cable, graph::Graph, patch::Patch};
@@ -15,15 +15,25 @@ struct DragState {
     original_cable: Option<Cable>, // If we unplugged a cable, store it here
 }
 
+struct ModuleDragState {
+    index: usize,
+    offset: egui::Vec2,
+}
+
 struct RackApp {
     engine: Arc<Mutex<Engine>>,
-    backend: Option<CpalBackend>,
+    _backend: Option<CpalBackend>,
     status_msg: String,
     json_path: String,
-    midi_in: Option<MidiInputConnection<()>>,
+    _midi_in: Option<MidiInputConnection<()>>,
     midi_port_name: String,
     drag_state: Option<DragState>,
+    module_drag: Option<ModuleDragState>,
+    zoom: f32,
 }
+
+const HP_WIDTH: f32 = 15.0;
+const ROW_HEIGHT: f32 = 380.0;
 
 impl RackApp {
     fn new(_cc: &eframe::CreationContext) -> Self {
@@ -105,18 +115,31 @@ impl RackApp {
 
         Self {
             engine,
-            backend: Some(backend),
+            _backend: Some(backend),
             status_msg: "Running".to_string(),
             json_path,
-            midi_in: midi_in_conn,
+            _midi_in: midi_in_conn,
             midi_port_name,
             drag_state: None,
+            module_drag: None,
+            zoom: 1.0,
         }
     }
 }
 
 impl eframe::App for RackApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Handle Zoom
+        if ctx.input(|i| i.modifiers.ctrl) {
+            let scroll_delta = ctx.input(|i| i.pointer.scroll_delta.y);
+            if scroll_delta != 0.0 {
+                let zoom_delta = if scroll_delta > 0.0 { 0.1 } else { -0.1 };
+                self.zoom = (self.zoom + zoom_delta).clamp(0.25, 4.0);
+            }
+        }
+
+        ctx.set_pixels_per_point(_frame.info().native_pixels_per_point.unwrap_or(1.0) * self.zoom);
+
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.heading("Rack 2 Rust");
             ui.label(format!("Status: {}", self.status_msg));
@@ -130,11 +153,7 @@ impl eframe::App for RackApp {
 
             ui.horizontal(|ui| {
                 if ui.button("Reload Patch").clicked() {
-                    // Lock engine to modify
-                    // Note: We already have the lock here.
-                    // We need to clear and reload.
                     engine.clear();
-
                     if let Ok(content) = fs::read_to_string(&self.json_path) {
                         if let Err(e) = rack2_loader::load_from_json(&content, &mut *engine) {
                             self.status_msg = format!("Failed to reload: {}", e);
@@ -171,13 +190,12 @@ impl eframe::App for RackApp {
             ui.separator();
 
             egui::ScrollArea::vertical().show(ui, |ui| {
-                // List Modules
-                ui.label("Modules:");
-
+                let start_pos = ui.cursor().min;
                 let mut port_locations: HashMap<(usize, bool, usize), Pos2> = HashMap::new();
 
                 // Snapshot cables to avoid borrowing engine inside the loop
                 let cables_snapshot = engine.cables().to_vec();
+                let mut visual_positions = engine.module_positions.clone();
 
                 enum CableAction {
                     Remove(usize),
@@ -185,284 +203,514 @@ impl eframe::App for RackApp {
                 }
                 let mut cable_actions = Vec::new();
 
-                for (i, module) in engine.modules_mut().iter_mut().enumerate() {
-                    ui.push_id(i, |ui| {
-                        ui.group(|ui| {
-                            ui.heading(format!("{} [{}]", module.name(), i));
+                // Handle ESC to cancel module drag
+                if self.module_drag.is_some() && ui.input(|i| i.key_pressed(Key::Escape)) {
+                    self.module_drag = None;
+                }
 
-                            // Params
-                            if module.num_params() > 0 {
-                                ui.label("Parameters:");
-                                for p in 0..module.num_params() {
-                                    let mut val = module.get_param(p);
-                                    let range = if module.name() == "SineOsc" {
-                                        20.0..=2000.0 // Freq
-                                    } else if module.name() == "LFO" && p == 0 {
-                                        0.1..=20.0 // LFO Freq
-                                    } else if module.name() == "ADSR" {
-                                        0.0..=2.0 // Envelope times
-                                    } else if module.name() == "VCF" {
-                                        if p == 0 {
-                                            20.0..=5000.0
-                                        } else {
-                                            0.0..=1.0
+                // Logic to resolve drag collisions and calculate valid drop spot
+                let mut drop_spot = None; // (row, hp)
+
+                if let Some(d_idx) = self.module_drag.as_ref().map(|d| d.index) {
+                    if let Some(drag) = &self.module_drag {
+                        let mouse_pos = ui.input(|i| i.pointer.hover_pos()).unwrap_or(start_pos);
+                        let new_pos = mouse_pos + drag.offset;
+                        let rel_pos = new_pos - start_pos;
+                        let snap_hp = (rel_pos.x / HP_WIDTH).round().max(0.0) as usize;
+                        let snap_row = (rel_pos.y / ROW_HEIGHT).round().max(0.0) as usize;
+
+                        let drag_w = engine.modules()[d_idx].hp();
+
+                        // 1. Collect modules in the target row (excluding dragged)
+                        let mut row_modules: Vec<(usize, usize, usize)> = visual_positions
+                            .iter()
+                            .enumerate()
+                            .filter(|(i, (r, _))| *i != d_idx && *r == snap_row)
+                            .map(|(i, (_, p))| (i, *p, engine.modules()[i].hp()))
+                            .collect();
+
+                        // Sort by HP position
+                        row_modules.sort_by_key(|k| k.1);
+
+                        // 2. Determine Insertion Point (Push Start) based on Midpoint
+                        let mut push_start_idx = row_modules.len();
+                        for (idx, (_mod_idx, hp, w)) in row_modules.iter().enumerate() {
+                            let center_hp = *hp as f32 + *w as f32 / 2.0;
+                            if (snap_hp as f32) < center_hp {
+                                push_start_idx = idx;
+                                break;
+                            }
+                        }
+
+                        // 3. Constrain Drop HP (Prevent overlap with left neighbor)
+                        let mut valid_hp = snap_hp;
+                        if push_start_idx > 0 {
+                            let (_, prev_hp, prev_w) = row_modules[push_start_idx - 1];
+                            if valid_hp < prev_hp + prev_w {
+                                valid_hp = prev_hp + prev_w;
+                            }
+                        }
+
+                        drop_spot = Some((snap_row, valid_hp));
+
+                        // 4. Apply Push to visual_positions
+                        let mut current_frontier = valid_hp + drag_w;
+                        for i in push_start_idx..row_modules.len() {
+                            let (mod_idx, hp, w) = row_modules[i];
+                            if hp < current_frontier {
+                                visual_positions[mod_idx] = (snap_row, current_frontier);
+                                current_frontier += w;
+                            } else {
+                                // No more collisions, but we must update current_frontier for checking next
+                                current_frontier = hp + w;
+                            }
+                        }
+                    }
+                }
+
+                // Calculate content size based on VISUAL positions
+                let mut max_hp = 0;
+                let mut max_row = 0;
+                for (i, (row, hp)) in visual_positions.iter().enumerate() {
+                    if i < engine.modules().len() {
+                        let w = engine.modules()[i].hp();
+                        if *row > max_row {
+                            max_row = *row;
+                        }
+                        if hp + w > max_hp {
+                            max_hp = hp + w;
+                        }
+                    }
+                }
+                // Ensure drop spot is covered
+                if let Some((r, h)) = drop_spot {
+                    if let Some(d_idx) = self.module_drag.as_ref().map(|d| d.index) {
+                        let w = engine.modules()[d_idx].hp();
+                        if r > max_row {
+                            max_row = r;
+                        }
+                        if h + w > max_hp {
+                            max_hp = h + w;
+                        }
+                    }
+                }
+
+                let content_width = (max_hp as f32 * HP_WIDTH).max(800.0) + 100.0;
+                let content_height = ((max_row + 1) as f32 * ROW_HEIGHT).max(600.0) + 200.0;
+
+                ui.allocate_rect(
+                    egui::Rect::from_min_size(start_pos, egui::vec2(content_width, content_height)),
+                    egui::Sense::hover(),
+                );
+
+                let dragged_idx = self.module_drag.as_ref().map(|d| d.index);
+
+                // Helper closure to draw a module
+                let draw_module =
+                    |ui: &mut egui::Ui,
+                     i: usize,
+                     module: &mut dyn rack2_plugin_api::Module,
+                     rect: egui::Rect,
+                     is_dragged: bool,
+                     module_drag: &mut Option<ModuleDragState>,
+                     drag_state: &mut Option<DragState>,
+                     cable_actions: &mut Vec<CableAction>,
+                     port_locations: &mut HashMap<(usize, bool, usize), Pos2>| {
+                        // Create a child UI at the specific rect
+                        let mut ui = ui.child_ui(rect, egui::Layout::top_down(egui::Align::Min));
+                        // ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::RED)); // Debug bounds
+
+                        // Draw Module Background
+                        ui.painter().rect_filled(rect, 3.0, Color32::from_rgb(40, 40, 40));
+                        ui.painter().rect_stroke(
+                            rect,
+                            3.0,
+                            Stroke::new(1.0, Color32::from_gray(80)),
+                        );
+
+                        ui.push_id(i, |ui| {
+                            ui.vertical(|ui| {
+                                ui.add_space(4.0);
+                                // Header with Drag Interaction
+                                let header_height = 30.0;
+                                let (header_rect, header_resp) = ui.allocate_exact_size(
+                                    egui::vec2(ui.available_width(), header_height),
+                                    egui::Sense::click_and_drag(),
+                                );
+
+                                // Draw Header Background (optional, for visual feedback)
+                                ui.painter().rect_filled(
+                                    header_rect,
+                                    2.0,
+                                    Color32::from_rgb(60, 60, 60),
+                                );
+
+                                // Draw Header Text
+                                ui.painter().text(
+                                    header_rect.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    format!("{} [{}]", module.name(), i),
+                                    egui::FontId::proportional(16.0),
+                                    Color32::WHITE,
+                                );
+
+                                if header_resp.drag_started() && !is_dragged {
+                                    if let Some(ptr) = ui.input(|i| i.pointer.hover_pos()) {
+                                        // Start Drag
+                                        if visual_positions.get(i).is_some() {
+                                            let offset = rect.min - ptr;
+                                            *module_drag =
+                                                Some(ModuleDragState { index: i, offset });
                                         }
-                                    } else if module.name() == "Sequencer" {
-                                        0.0..=1.0 // Step CV
-                                    } else {
-                                        0.0..=1.0 // Default
-                                    };
-
-                                    if ui
-                                        .add(
-                                            egui::Slider::new(&mut val, range)
-                                                .text(format!("P{}", p)),
-                                        )
-                                        .changed()
-                                    {
-                                        module.set_param(p, val);
                                     }
                                 }
-                                ui.separator();
-                            }
 
-                            // Visual Ports
-                            ui.horizontal(|ui| {
-                                // Inputs
-                                if module.num_inputs() > 0 {
+                                if is_dragged {
+                                    ui.label(
+                                        egui::RichText::new("DRAGGING").color(Color32::YELLOW),
+                                    );
+                                }
+
+                                // Padding for content
+                                ui.add_space(10.0);
+                                ui.horizontal(|ui| {
+                                    ui.add_space(10.0);
                                     ui.vertical(|ui| {
-                                        ui.label("In");
-                                        for p in 0..module.num_inputs() {
-                                            ui.horizontal(|ui| {
-                                                let (rect, resp) = ui.allocate_exact_size(
-                                                    egui::vec2(16.0, 16.0),
-                                                    egui::Sense::click_and_drag(),
-                                                );
-
-                                                // Handle Interaction
-                                                if resp.drag_started() {
-                                                    // Check if there is an existing cable connected to this Input
-                                                    // Input cables: to_module == i, to_port == p
-                                                    // Since we sum inputs, there could be multiple.
-                                                    // Logic: Pick the last one added (rendered on top).
-                                                    let mut cable_to_remove = None;
-                                                    let mut cable_index = 0;
-
-                                                    for (idx, c) in
-                                                        cables_snapshot.iter().enumerate()
-                                                    {
-                                                        if c.to_module as usize == i
-                                                            && c.to_port as usize == p
-                                                        {
-                                                            cable_to_remove = Some(c.clone());
-                                                            cable_index = idx;
-                                                        }
-                                                    }
-
-                                                    if let Some(c) = cable_to_remove {
-                                                        // Unplugging existing cable
-                                                        cable_actions
-                                                            .push(CableAction::Remove(cable_index));
-                                                        self.drag_state = Some(DragState {
-                                                            from_module: c.from_module as usize,
-                                                            from_port: c.from_port as usize,
-                                                            from_is_input: false, // Disconnected from Input, so other end is Output
-                                                            original_cable: Some(c),
-                                                        });
+                                        // Params
+                                        if module.num_params() > 0 {
+                                            ui.label("Parameters:");
+                                            for p in 0..module.num_params() {
+                                                let mut val = module.get_param(p);
+                                                let range = if module.name() == "SineOsc" {
+                                                    20.0..=2000.0
+                                                } else if module.name() == "LFO" && p == 0 {
+                                                    0.1..=20.0
+                                                } else if module.name() == "ADSR" {
+                                                    0.0..=2.0
+                                                } else if module.name() == "VCF" {
+                                                    if p == 0 {
+                                                        20.0..=5000.0
                                                     } else {
-                                                        // New cable from Input
-                                                        self.drag_state = Some(DragState {
-                                                            from_module: i,
-                                                            from_port: p,
-                                                            from_is_input: true,
-                                                            original_cable: None,
-                                                        });
+                                                        0.0..=1.0
                                                     }
-                                                }
-
-                                                // Handle Drop
-                                                let mut dropped = false;
-                                                if let Some(drag) = &self.drag_state {
-                                                    if ui.input(|i| i.pointer.any_released())
-                                                        && resp.hovered()
-                                                    {
-                                                        // Released over this input port
-                                                        // If dragging from Output -> Input
-                                                        if !drag.from_is_input {
-                                                            // Create cable: Output (drag.from) -> Input (this)
-                                                            cable_actions.push(CableAction::Add(
-                                                                drag.from_module as u32,
-                                                                drag.from_port as u32,
-                                                                i as u32,
-                                                                p as u32,
-                                                            ));
-                                                            dropped = true;
-                                                        }
-                                                    }
-                                                }
-                                                if dropped {
-                                                    self.drag_state = None;
-                                                }
-
-                                                let color = if let Some(drag) = &self.drag_state {
-                                                    if !drag.from_is_input && resp.hovered() {
-                                                        Color32::WHITE // Highlight valid target
-                                                    } else {
-                                                        Color32::from_rgb(40, 40, 40)
-                                                    }
+                                                } else if module.name() == "Sequencer" {
+                                                    0.0..=1.0
                                                 } else {
-                                                    Color32::from_rgb(40, 40, 40)
+                                                    0.0..=1.0
                                                 };
 
-                                                ui.painter().circle_filled(
-                                                    rect.center(),
-                                                    6.0,
-                                                    color,
-                                                );
-                                                ui.painter().circle_stroke(
-                                                    rect.center(),
-                                                    6.0,
-                                                    Stroke::new(1.0, Color32::GRAY),
-                                                );
-                                                port_locations.insert((i, true, p), rect.center());
-                                                ui.label(format!("{}", p));
-                                            });
+                                                if ui
+                                                    .add(
+                                                        egui::Slider::new(&mut val, range)
+                                                            .text(module.param_name(p)),
+                                                    )
+                                                    .changed()
+                                                {
+                                                    module.set_param(p, val);
+                                                }
+                                            }
+                                            ui.separator();
                                         }
-                                    });
-                                }
 
-                                if module.num_inputs() > 0 && module.num_outputs() > 0 {
-                                    ui.add_space(20.0);
-                                }
+                                        // Visual Ports
+                                        ui.horizontal(|ui| {
+                                            // Inputs
+                                            if module.num_inputs() > 0 {
+                                                ui.vertical(|ui| {
+                                                    ui.label("In");
+                                                    for p in 0..module.num_inputs() {
+                                                        ui.horizontal(|ui| {
+                                                            let (rect, resp) = ui
+                                                                .allocate_exact_size(
+                                                                    egui::vec2(16.0, 16.0),
+                                                                    egui::Sense::click_and_drag(),
+                                                                );
 
-                                // Outputs
-                                if module.num_outputs() > 0 {
-                                    ui.vertical(|ui| {
-                                        ui.label("Out");
-                                        for p in 0..module.num_outputs() {
-                                            ui.horizontal(|ui| {
-                                                ui.label(format!("{}", p));
-                                                let (rect, resp) = ui.allocate_exact_size(
-                                                    egui::vec2(16.0, 16.0),
-                                                    egui::Sense::click_and_drag(),
-                                                );
+                                                            // Handle Cable Drag Start
+                                                            if resp.drag_started() {
+                                                                let mut cable_to_remove = None;
+                                                                let mut cable_index = 0;
+                                                                for (idx, c) in cables_snapshot
+                                                                    .iter()
+                                                                    .enumerate()
+                                                                {
+                                                                    if c.to_module as usize == i
+                                                                        && c.to_port as usize == p
+                                                                    {
+                                                                        cable_to_remove =
+                                                                            Some(c.clone());
+                                                                        cable_index = idx;
+                                                                    }
+                                                                }
 
-                                                // Handle Interaction
-                                                if resp.drag_started() {
-                                                    // Check if there is an existing cable connected to this Output
-                                                    // Output cables: from_module == i, from_port == p
-                                                    // Output can have multiple cables. If we drag, do we create a new one (stack) or move existing?
-                                                    // Standard Rack behavior: Dragging from output creates a NEW stackable cable.
-                                                    // UNLESS we hold Ctrl or something.
-                                                    // User said: "left click on the in or output which has a cable ... move the cable jack"
-                                                    // If output has multiple cables, moving "the" cable is ambiguous.
-                                                    // Let's assume Output -> Always create NEW cable for stacking.
-                                                    // UNLESS it's a specific request to move.
-                                                    // "move the cable jack" -> implies moving existing connection.
-                                                    // But if I move an output jack, I am disconnecting from the input?
-                                                    // No, physically, the cable has two ends.
-                                                    // If I grab the Output end, I am disconnecting from Output, and holding a plug that goes to an Input.
-                                                    // So I need to find a cable that starts here.
-                                                    // If multiple, pick last?
+                                                                if let Some(c) = cable_to_remove {
+                                                                    cable_actions.push(
+                                                                        CableAction::Remove(
+                                                                            cable_index,
+                                                                        ),
+                                                                    );
+                                                                    *drag_state = Some(DragState {
+                                                                        from_module: c.from_module
+                                                                            as usize,
+                                                                        from_port: c.from_port
+                                                                            as usize,
+                                                                        from_is_input: false,
+                                                                        original_cable: Some(c),
+                                                                    });
+                                                                } else {
+                                                                    *drag_state = Some(DragState {
+                                                                        from_module: i,
+                                                                        from_port: p,
+                                                                        from_is_input: true,
+                                                                        original_cable: None,
+                                                                    });
+                                                                }
+                                                            }
 
-                                                    // Let's implement: Drag from output -> Create NEW cable (Stacking).
-                                                    // This is safer and standard behavior.
-                                                    // But wait, the prompt says: "if the jack is not over an in or output and is released the jack goes back to it's original in/output"
-                                                    // This implies moving an existing one.
-                                                    // Let's try to find ONE cable.
+                                                            // Handle Cable Drop
+                                                            let mut dropped = false;
+                                                            if let Some(drag) = drag_state {
+                                                                if ui.input(|i| {
+                                                                    i.pointer.any_released()
+                                                                }) && resp.hovered()
+                                                                {
+                                                                    if !drag.from_is_input {
+                                                                        cable_actions.push(
+                                                                            CableAction::Add(
+                                                                                drag.from_module
+                                                                                    as u32,
+                                                                                drag.from_port
+                                                                                    as u32,
+                                                                                i as u32,
+                                                                                p as u32,
+                                                                            ),
+                                                                        );
+                                                                        dropped = true;
+                                                                    }
+                                                                }
+                                                            }
+                                                            if dropped {
+                                                                *drag_state = None;
+                                                            }
 
-                                                    let mut cable_to_remove = None;
-                                                    let mut cable_index = 0;
+                                                            let color = if let Some(drag) =
+                                                                drag_state
+                                                            {
+                                                                if !drag.from_is_input
+                                                                    && resp.hovered()
+                                                                {
+                                                                    Color32::WHITE
+                                                                } else {
+                                                                    Color32::from_rgb(40, 40, 40)
+                                                                }
+                                                            } else {
+                                                                Color32::from_rgb(40, 40, 40)
+                                                            };
 
-                                                    // We prioritize removing if there is only 1 cable?
-                                                    // Or just always remove the last one added?
-                                                    for (idx, c) in
-                                                        cables_snapshot.iter().enumerate()
-                                                    {
-                                                        if c.from_module as usize == i
-                                                            && c.from_port as usize == p
-                                                        {
-                                                            cable_to_remove = Some(c.clone());
-                                                            cable_index = idx;
-                                                        }
-                                                    }
-
-                                                    if let Some(c) = cable_to_remove {
-                                                        cable_actions
-                                                            .push(CableAction::Remove(cable_index));
-                                                        self.drag_state = Some(DragState {
-                                                            from_module: c.to_module as usize,
-                                                            from_port: c.to_port as usize,
-                                                            from_is_input: true, // Disconnected from Output, so other end is Input
-                                                            original_cable: Some(c),
+                                                            ui.painter().circle_filled(
+                                                                rect.center(),
+                                                                6.0,
+                                                                color,
+                                                            );
+                                                            ui.painter().circle_stroke(
+                                                                rect.center(),
+                                                                6.0,
+                                                                Stroke::new(1.0, Color32::GRAY),
+                                                            );
+                                                            port_locations.insert(
+                                                                (i, true, p),
+                                                                rect.center(),
+                                                            );
+                                                            ui.label(format!("{}", p));
                                                         });
-                                                    } else {
-                                                        // No cable, start new
-                                                        self.drag_state = Some(DragState {
-                                                            from_module: i,
-                                                            from_port: p,
-                                                            from_is_input: false,
-                                                            original_cable: None,
+                                                    }
+                                                });
+                                            }
+
+                                            if module.num_inputs() > 0 && module.num_outputs() > 0 {
+                                                ui.add_space(20.0);
+                                            }
+
+                                            // Outputs
+                                            if module.num_outputs() > 0 {
+                                                ui.vertical(|ui| {
+                                                    ui.label("Out");
+                                                    for p in 0..module.num_outputs() {
+                                                        ui.horizontal(|ui| {
+                                                            ui.label(format!("{}", p));
+                                                            let (rect, resp) = ui
+                                                                .allocate_exact_size(
+                                                                    egui::vec2(16.0, 16.0),
+                                                                    egui::Sense::click_and_drag(),
+                                                                );
+
+                                                            if resp.drag_started() {
+                                                                *drag_state = Some(DragState {
+                                                                    from_module: i,
+                                                                    from_port: p,
+                                                                    from_is_input: false,
+                                                                    original_cable: None,
+                                                                });
+                                                            }
+
+                                                            // Handle Drop
+                                                            let mut dropped = false;
+                                                            if let Some(drag) = drag_state {
+                                                                if ui.input(|i| {
+                                                                    i.pointer.any_released()
+                                                                }) && resp.hovered()
+                                                                {
+                                                                    if drag.from_is_input {
+                                                                        cable_actions.push(
+                                                                            CableAction::Add(
+                                                                                i as u32,
+                                                                                p as u32,
+                                                                                drag.from_module
+                                                                                    as u32,
+                                                                                drag.from_port
+                                                                                    as u32,
+                                                                            ),
+                                                                        );
+                                                                        dropped = true;
+                                                                    }
+                                                                }
+                                                            }
+                                                            if dropped {
+                                                                *drag_state = None;
+                                                            }
+
+                                                            let color = if let Some(drag) =
+                                                                drag_state
+                                                            {
+                                                                if drag.from_is_input
+                                                                    && resp.hovered()
+                                                                {
+                                                                    Color32::WHITE
+                                                                } else {
+                                                                    Color32::from_rgb(40, 40, 40)
+                                                                }
+                                                            } else {
+                                                                Color32::from_rgb(40, 40, 40)
+                                                            };
+
+                                                            ui.painter().circle_filled(
+                                                                rect.center(),
+                                                                6.0,
+                                                                color,
+                                                            );
+                                                            ui.painter().circle_stroke(
+                                                                rect.center(),
+                                                                6.0,
+                                                                Stroke::new(1.0, Color32::GRAY),
+                                                            );
+                                                            port_locations.insert(
+                                                                (i, false, p),
+                                                                rect.center(),
+                                                            );
                                                         });
                                                     }
-                                                }
-
-                                                // Handle Drop
-                                                let mut dropped = false;
-                                                if let Some(drag) = &self.drag_state {
-                                                    if ui.input(|i| i.pointer.any_released())
-                                                        && resp.hovered()
-                                                    {
-                                                        // Released over this output port
-                                                        // If dragging from Input -> Output
-                                                        if drag.from_is_input {
-                                                            // Create cable: Output (this) -> Input (drag.from)
-                                                            cable_actions.push(CableAction::Add(
-                                                                i as u32,
-                                                                p as u32,
-                                                                drag.from_module as u32,
-                                                                drag.from_port as u32,
-                                                            ));
-                                                            dropped = true;
-                                                        }
-                                                    }
-                                                }
-                                                if dropped {
-                                                    self.drag_state = None;
-                                                }
-
-                                                let color = if let Some(drag) = &self.drag_state {
-                                                    if drag.from_is_input && resp.hovered() {
-                                                        Color32::WHITE // Highlight valid target
-                                                    } else {
-                                                        Color32::BLACK
-                                                    }
-                                                } else {
-                                                    Color32::BLACK
-                                                };
-
-                                                ui.painter().circle_filled(
-                                                    rect.center(),
-                                                    6.0,
-                                                    color,
-                                                );
-                                                ui.painter().circle_stroke(
-                                                    rect.center(),
-                                                    6.0,
-                                                    Stroke::new(1.0, Color32::GRAY),
-                                                );
-                                                port_locations.insert((i, false, p), rect.center());
-                                            });
-                                        }
+                                                });
+                                            }
+                                        });
                                     });
-                                }
+                                });
+                                ui.add_space(4.0);
                             });
                         });
-                    });
+                    };
+
+                // Pass 1: Render Non-Dragged Modules using VISUAL POSITIONS
+                for (i, module) in engine.modules_mut().iter_mut().enumerate() {
+                    if Some(i) == dragged_idx {
+                        continue;
+                    }
+
+                    if let Some(&(row, hp)) = visual_positions.get(i) {
+                        let pos =
+                            start_pos + egui::vec2(hp as f32 * HP_WIDTH, row as f32 * ROW_HEIGHT);
+                        let width = module.hp() as f32 * HP_WIDTH;
+                        let rect =
+                            egui::Rect::from_min_size(pos, egui::vec2(width, ROW_HEIGHT - 10.0));
+
+                        draw_module(
+                            ui,
+                            i,
+                            module.as_mut(),
+                            rect,
+                            false,
+                            &mut self.module_drag,
+                            &mut self.drag_state,
+                            &mut cable_actions,
+                            &mut port_locations,
+                        );
+                    }
+                }
+
+                // Pass 2: Render Dragged Module
+                if let Some(d_idx) = dragged_idx {
+                    if let Some(drag) = &self.module_drag {
+                        // Calculate Position
+                        let mouse_pos = ui.input(|i| i.pointer.hover_pos()).unwrap_or(start_pos);
+                        let new_pos = mouse_pos + drag.offset;
+
+                        // Use Drop Spot from logic above for Highlight
+                        let (snap_row, snap_hp) = drop_spot.unwrap_or((0, 0));
+
+                        // Draw Highlight at Snap Position
+                        let module = &mut engine.modules_mut()[d_idx];
+                        let width = module.hp() as f32 * HP_WIDTH;
+                        let snap_rect = egui::Rect::from_min_size(
+                            start_pos
+                                + egui::vec2(
+                                    snap_hp as f32 * HP_WIDTH,
+                                    snap_row as f32 * ROW_HEIGHT,
+                                ),
+                            egui::vec2(width, ROW_HEIGHT - 10.0),
+                        );
+
+                        ui.painter().rect_filled(
+                            snap_rect,
+                            5.0,
+                            Color32::from_rgba_premultiplied(255, 255, 255, 50),
+                        );
+
+                        // Draw Module at dragged position
+                        let drag_rect = egui::Rect::from_min_size(
+                            new_pos,
+                            egui::vec2(width, ROW_HEIGHT - 10.0),
+                        );
+                        draw_module(
+                            ui,
+                            d_idx,
+                            module.as_mut(),
+                            drag_rect,
+                            true,
+                            &mut self.module_drag,
+                            &mut self.drag_state,
+                            &mut cable_actions,
+                            &mut port_locations,
+                        );
+
+                        // Handle Release
+                        if ui.input(|i| i.pointer.any_released()) {
+                            // Apply Move
+                            engine.set_module_position(d_idx, snap_row, snap_hp);
+                            self.module_drag = None;
+
+                            // Save Patch
+                            let patch = engine.to_patch();
+                            if let Ok(json) = serde_json::to_string_pretty(&patch) {
+                                if let Err(e) = fs::write(&self.json_path, json) {
+                                    eprintln!("Failed to save patch: {}", e);
+                                } else {
+                                    println!("Patch saved to {}", self.json_path);
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // Apply deferred cable actions
-                // Sort removals descending to preserve indices
                 let mut removals: Vec<usize> = cable_actions
                     .iter()
                     .filter_map(|a| match a {
@@ -472,11 +720,9 @@ impl eframe::App for RackApp {
                     .collect();
                 removals.sort_by(|a, b| b.cmp(a));
                 removals.dedup();
-
                 for idx in removals {
                     engine.remove_cable(idx);
                 }
-
                 for action in cable_actions {
                     if let CableAction::Add(fm, fp, tm, tp) = action {
                         engine.add_cable(fm, fp, tm, tp);
@@ -484,106 +730,74 @@ impl eframe::App for RackApp {
                 }
 
                 // Draw Cables
-                // Use the ScrollArea's painter so cables scroll and clip correctly
-                // Drawing at the end ensures they are on top of modules
-                let painter = ui.painter();
-
-                for cable in engine.cables() {
+                for (_i, cable) in engine.cables().iter().enumerate() {
                     let from_pos = port_locations.get(&(
                         cable.from_module as usize,
-                        false, // output
+                        false,
                         cable.from_port as usize,
                     ));
                     let to_pos = port_locations.get(&(
                         cable.to_module as usize,
-                        true, // input
+                        true,
                         cable.to_port as usize,
                     ));
 
-                    if let (Some(&start), Some(&end)) = (from_pos, to_pos) {
-                        // Draw bezier curve
-                        let color = Color32::from_rgb(200, 200, 100); // Yellowish cable
-                        let stroke = Stroke::new(3.0, color);
-
-                        // Control points for bezier
-                        // Curvature depends on distance?
-                        let control_scale = (end - start).length() * 0.5;
-                        let p1 = start + egui::vec2(0.0, control_scale.min(50.0)); // Down from output
-                        let p2 = end - egui::vec2(0.0, control_scale.min(50.0)); // Up to input
+                    if let (Some(from), Some(to)) = (from_pos, to_pos) {
+                        let color = Color32::from_rgb(200, 200, 100);
+                        let control1 = *from + egui::vec2(0.0, 50.0);
+                        let control2 = *to + egui::vec2(0.0, -50.0);
 
                         let bezier = egui::epaint::CubicBezierShape::from_points_stroke(
-                            [start, p1, p2, end],
+                            [*from, control1, control2, *to],
                             false,
-                            Color32::TRANSPARENT, // fill
-                            stroke,
+                            Color32::TRANSPARENT,
+                            Stroke::new(3.0, color),
                         );
-                        painter.add(bezier);
+                        ui.painter().add(bezier);
                     }
                 }
 
-                // Draw Dragged Cable
+                // Draw Dragging Cable
                 if let Some(drag) = &self.drag_state {
-                    if let Some(pointer_pos) = ui.ctx().pointer_hover_pos() {
-                        let from_pos = port_locations.get(&(
-                            drag.from_module,
-                            drag.from_is_input, // The fixed end
-                            drag.from_port,
-                        ));
+                    if let Some(mouse_pos) = ui.input(|i| i.pointer.hover_pos()) {
+                        let start = if drag.from_is_input {
+                            port_locations.get(&(drag.from_module, true, drag.from_port))
+                        } else {
+                            port_locations.get(&(drag.from_module, false, drag.from_port))
+                        };
 
-                        if let Some(&start) = from_pos {
-                            // Draw bezier
-                            let color = Color32::from_rgb(200, 200, 100);
-                            let stroke = Stroke::new(3.0, color);
-                            let end = pointer_pos;
-
-                            let control_scale = (end - start).length() * 0.5;
-                            // If fixed end is Input, curve goes LEFT (-x). If Output, curve goes RIGHT (+x)?
-                            // No, Inputs are on Left, Outputs on Right usually?
-                            // In my layout: Inputs block, then space, then Outputs block.
-                            // But usually Inputs accept cable from Left?
-                            // Let's stick to vertical offset for now as before.
-                            // Before: p1 = start + (0, 50). p2 = end - (0, 50).
-                            // If dragging from Input (Fixed end is Output), start is Output.
-                            // If dragging from Output (Fixed end is Input), start is Input.
-
-                            // To make it look natural:
-                            // Output (fixed) -> Input (mouse): Start Down, End Up.
-                            // Input (fixed) -> Output (mouse): Start Up, End Down.
-
-                            let (p1_dy, p2_dy) = if !drag.from_is_input {
-                                // Fixed is Output (Start Down), Mouse is Input (End Up)
-                                (control_scale.min(50.0), -control_scale.min(50.0))
+                        if let Some(start_pos) = start {
+                            let color = Color32::WHITE;
+                            let (c1, c2) = if drag.from_is_input {
+                                (
+                                    *start_pos + egui::vec2(0.0, -50.0),
+                                    mouse_pos + egui::vec2(0.0, 50.0),
+                                )
                             } else {
-                                // Fixed is Input (Start Up?), Mouse is Output (End Down?)
-                                // Actually Inputs usually come from above or below?
-                                // Let's just use the same logic as connected cables:
-                                // Output -> Input.
-                                // If I am holding the input plug, I am "the input".
-                                // So from Output (start) down, to Mouse (end) up.
-                                // If I am holding the output plug, I am "the output".
-                                // So from Input (start) up, to Mouse (end) down.
-                                (-control_scale.min(50.0), control_scale.min(50.0))
+                                (
+                                    *start_pos + egui::vec2(0.0, 50.0),
+                                    mouse_pos + egui::vec2(0.0, -50.0),
+                                )
                             };
 
-                            let p1 = start + egui::vec2(0.0, p1_dy);
-                            let p2 = end + egui::vec2(0.0, p2_dy);
-
                             let bezier = egui::epaint::CubicBezierShape::from_points_stroke(
-                                [start, p1, p2, end],
+                                [*start_pos, c1, c2, mouse_pos],
                                 false,
                                 Color32::TRANSPARENT,
-                                stroke,
+                                Stroke::new(3.0, color),
                             );
-                            painter.add(bezier);
+                            ui.painter().add(bezier);
                         }
                     }
 
-                    // Handle Cancel (Release over nothing)
                     if ui.input(|i| i.pointer.any_released()) {
-                        // If we are here, it means no port handled the drop
-                        // Restore original
-                        if let Some(c) = &drag.original_cable {
-                            engine.add_cable(c.from_module, c.from_port, c.to_module, c.to_port);
+                        if let Some(orig) = &drag.original_cable {
+                            engine.add_cable(
+                                orig.from_module,
+                                orig.from_port,
+                                orig.to_module,
+                                orig.to_port,
+                            );
                         }
                         self.drag_state = None;
                     }

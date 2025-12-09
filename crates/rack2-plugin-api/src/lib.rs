@@ -1,6 +1,8 @@
 pub trait Module {
     fn name(&self) -> &str;
-    fn process_block(&mut self, block_size: usize, sample_rate: f32);
+    // Audio
+    fn process(&mut self, _inputs: &[&[f32]], _outputs: &mut [&mut [f32]]) {}
+    fn process_block(&mut self, _block_size: usize, _sample_rate: f32) {}
 
     // Metadata
     fn num_inputs(&self) -> usize;
@@ -12,12 +14,22 @@ pub trait Module {
     fn get_input_buffer(&mut self, port: usize) -> Option<&mut [f32]>;
     // Returns the buffer for the given output port index
     fn get_output_buffer(&mut self, port: usize) -> Option<&mut [f32]>;
-    
-    // Channel handling for Polyphony
-    fn set_input_channels(&mut self, port: usize, channels: usize) {}
-    fn get_output_channels(&self, port: usize) -> usize { 1 }
+
+    // IO Setup
+    fn set_input_channels(&mut self, _port: usize, _channels: usize) {}
+    fn get_output_channels(&self, _port: usize) -> usize {
+        1
+    }
 
     // Parameter access
     fn get_param(&self, param: usize) -> f32;
     fn set_param(&mut self, param: usize, value: f32);
+    fn param_name(&self, param: usize) -> String {
+        format!("{}", param)
+    }
+
+    // Layout
+    fn hp(&self) -> usize {
+        10
+    } // Width in HP units (default 10)
 }

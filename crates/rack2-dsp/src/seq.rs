@@ -101,6 +101,10 @@ impl Module for Sequencer {
         8
     }
 
+    fn hp(&self) -> usize {
+        14        
+    }
+
     fn get_param(&self, param: usize) -> f32 {
         if param < 8 {
             self.steps[param]
@@ -113,5 +117,9 @@ impl Module for Sequencer {
         if param < 8 {
             self.steps[param] = value;
         }
+    }
+
+    fn param_name(&self, param: usize) -> String {
+        format!("Step {}", param + 1)
     }
 }

@@ -135,6 +135,10 @@ impl Module for ADSR {
         4
     }
 
+    fn hp(&self) -> usize {
+        15
+    }
+
     fn get_param(&self, param: usize) -> f32 {
         match param {
             0 => self.attack,
@@ -152,6 +156,16 @@ impl Module for ADSR {
             2 => self.sustain = value,
             3 => self.release = value,
             _ => {}
+        }
+    }
+
+    fn param_name(&self, param: usize) -> String {
+        match param {
+            0 => "Attack".to_string(),
+            1 => "Decay".to_string(),
+            2 => "Sustain".to_string(),
+            3 => "Release".to_string(),
+            _ => format!("{}", param),
         }
     }
 }

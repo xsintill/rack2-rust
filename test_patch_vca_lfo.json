@@ -1,25 +1,151 @@
 {
-  "name": "VCA LFO Test",
+  "name": "Patch",
   "modules": [
-    { "id": 1, "kind": "LFO", "params": { "0": 4.0 } },
-    { "id": 2, "kind": "Sequencer", "params": { "0": 0.0, "1": 0.2, "2": 0.4, "3": 0.5, "4": 0.7, "5": 0.9, "6": 1.0, "7": 0.0 } },
-    { "id": 3, "kind": "SineOsc", "params": { "0": 220.0 } },
-    { "id": 4, "kind": "ADSR", "params": { "0": 0.01, "1": 0.1, "2": 0.5, "3": 0.2 } },
-    { "id": 5, "kind": "VCF", "params": { "0": 440.0, "1": 0.5 } },
-    { "id": 6, "kind": "VCA", "params": { "0": 1.0 } },
-    { "id": 7, "kind": "AudioOutput", "params": {} },
-    { "id": 8, "kind": "LFO", "params": { "0": 0.5 } },
-    { "id": 9, "kind": "Gain", "params": { "0": 0.2 } }
+    {
+      "id": 0,
+      "kind": "LFO",
+      "params": {
+        "Freq": 4.0
+      },
+      "row": 0,
+      "position": 0
+    },
+    {
+      "id": 1,
+      "kind": "Sequencer",
+      "params": {
+        "Step 3": 0.4,
+        "Step 5": 0.7,
+        "Step 4": 0.5,
+        "Step 1": 0.0,
+        "Step 8": 0.0,
+        "Step 2": 0.2,
+        "Step 6": 0.9,
+        "Step 7": 1.0
+      },
+      "row": 1,
+      "position": 0
+    },
+    {
+      "id": 2,
+      "kind": "SineOsc",
+      "params": {
+        "Freq": 220.0
+      },
+      "row": 1,
+      "position": 52
+    },
+    {
+      "id": 3,
+      "kind": "ADSR",
+      "params": {
+        "Attack": 0.01,
+        "Sustain": 0.5,
+        "Release": 0.2,
+        "Decay": 0.1
+      },
+      "row": 0,
+      "position": 14
+    },
+    {
+      "id": 4,
+      "kind": "VCF",
+      "params": {
+        "Freq": 440.0,
+        "Res": 0.5
+      },
+      "row": 1,
+      "position": 66
+    },
+    {
+      "id": 5,
+      "kind": "VCA",
+      "params": {
+        "Level": 1.0
+      },
+      "row": 0,
+      "position": 32
+    },
+    {
+      "id": 6,
+      "kind": "AudioOutput",
+      "params": {},
+      "row": 1,
+      "position": 42
+    },
+    {
+      "id": 7,
+      "kind": "LFO",
+      "params": {
+        "Freq": 0.5
+      },
+      "row": 1,
+      "position": 14
+    },
+    {
+      "id": 8,
+      "kind": "Gain",
+      "params": {
+        "Level": 0.22
+      },
+      "row": 1,
+      "position": 28
+    }
   ],
   "cables": [
-    { "from_module": 1, "from_port": 3, "to_module": 2, "to_port": 0 },
-    { "from_module": 2, "from_port": 0, "to_module": 3, "to_port": 0 },
-    { "from_module": 2, "from_port": 1, "to_module": 4, "to_port": 0 },
-    { "from_module": 3, "from_port": 0, "to_module": 5, "to_port": 0 },
-    { "from_module": 5, "from_port": 0, "to_module": 6, "to_port": 0 },
-    { "from_module": 4, "from_port": 0, "to_module": 6, "to_port": 1 },
-    { "from_module": 6, "from_port": 0, "to_module": 7, "to_port": 0 },
-    { "from_module": 8, "from_port": 0, "to_module": 9, "to_port": 0 },
-    { "from_module": 9, "from_port": 0, "to_module": 5, "to_port": 1 }
+    {
+      "from_module": 0,
+      "from_port": 3,
+      "to_module": 1,
+      "to_port": 0
+    },
+    {
+      "from_module": 1,
+      "from_port": 0,
+      "to_module": 2,
+      "to_port": 0
+    },
+    {
+      "from_module": 1,
+      "from_port": 1,
+      "to_module": 3,
+      "to_port": 0
+    },
+    {
+      "from_module": 2,
+      "from_port": 0,
+      "to_module": 4,
+      "to_port": 0
+    },
+    {
+      "from_module": 4,
+      "from_port": 0,
+      "to_module": 5,
+      "to_port": 0
+    },
+    {
+      "from_module": 3,
+      "from_port": 0,
+      "to_module": 5,
+      "to_port": 1
+    },
+    {
+      "from_module": 5,
+      "from_port": 0,
+      "to_module": 8,
+      "to_port": 0
+    },
+    {
+      "from_module": 8,
+      "from_port": 0,
+      "to_module": 6,
+      "to_port": 0
+    },
+    {
+      "from_module": 7,
+      "from_port": 0,
+      "to_module": 5,
+      "to_port": 1
+    }
   ]
 }
