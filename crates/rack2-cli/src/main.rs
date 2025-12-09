@@ -1,7 +1,7 @@
 use rack2_audio::{offline::OfflineBackend, realtime::CpalBackend, AudioBackend};
 use rack2_core::{graph::Graph, patch::Patch};
 use rack2_engine::Engine;
-use rack2_loader::load_patch_into_engine;
+use rack2_loader::{load_default_patch, load_from_file};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -9,6 +9,7 @@ use std::time::Duration;
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let realtime = args.iter().any(|a| a == "--realtime");
+    let patch_file = args.iter().skip(1).find(|a| a.ends_with(".json"));
     let blocks: usize = args
         .iter()
         .skip(1)
@@ -19,7 +20,14 @@ fn main() {
     let graph = Graph::default();
     let patch = Patch::default();
     let mut engine = Engine::new(graph, patch);
-    load_patch_into_engine(&mut engine).expect("failed to load patch");
+
+    if let Some(path) = patch_file {
+        load_from_file(path, &mut engine).expect("failed to load patch file");
+        println!("rack2-cli: loaded patch from {}", path);
+    } else {
+        load_default_patch(&mut engine).expect("failed to load default patch");
+        println!("rack2-cli: loaded default patch");
+    }
 
     if realtime {
         println!("rack2-cli: starting real-time playback... (Press Ctrl+C to stop)");

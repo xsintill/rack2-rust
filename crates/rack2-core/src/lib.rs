@@ -43,19 +43,32 @@ pub mod port {
 }
 
 pub mod patch {
+    use super::graph::Cable;
     use super::types::ModuleId;
+    use serde::{Deserialize, Serialize};
+    use std::collections::HashMap;
 
-    #[derive(Debug, Default, Clone)]
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    pub struct ModuleDef {
+        pub id: ModuleId,
+        pub kind: String,
+        #[serde(default)]
+        pub params: HashMap<usize, f32>,
+    }
+
+    #[derive(Debug, Default, Clone, Serialize, Deserialize)]
     pub struct Patch {
         pub name: String,
-        pub modules: Vec<ModuleId>,
+        pub modules: Vec<ModuleDef>,
+        pub cables: Vec<Cable>,
     }
 }
 
 pub mod graph {
     use super::types::{ModuleId, PortId};
+    use serde::{Deserialize, Serialize};
 
-    #[derive(Debug, Clone)]
+    #[derive(Debug, Clone, Serialize, Deserialize)]
     pub struct Cable {
         pub from_module: ModuleId,
         pub from_port: PortId,

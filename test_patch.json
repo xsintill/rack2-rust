@@ -1,0 +1,37 @@
+{
+  "name": "JSON Test Patch",
+  "modules": [
+    {
+      "id": 0,
+      "kind": "SineOsc",
+      "params": {
+        "0": 880.0
+      }
+    },
+    {
+      "id": 1,
+      "kind": "Gain",
+      "params": {
+        "0": 0.25
+      }
+    },
+    {
+      "id": 2,
+      "kind": "AudioOutput"
+    }
+  ],
+  "cables": [
+    {
+      "from_module": 0,
+      "from_port": 0,
+      "to_module": 1,
+      "to_port": 0
+    },
+    {
+      "from_module": 1,
+      "from_port": 0,
+      "to_module": 2,
+      "to_port": 0
+    }
+  ]
+}

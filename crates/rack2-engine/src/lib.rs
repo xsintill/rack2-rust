@@ -5,6 +5,7 @@ use rack2_core::{
     types::{BlockSize, SampleRate},
 };
 use rack2_plugin_api::Module;
+use std::collections::HashMap;
 
 pub struct Engine {
     graph: Graph,
@@ -14,6 +15,7 @@ pub struct Engine {
     block_size: BlockSize,
     modules: Vec<Box<dyn Module + Send>>,
     output_buffer: Vec<f32>,
+    audio_output_module: Option<usize>,
 }
 
 impl Engine {
@@ -27,11 +29,24 @@ impl Engine {
             block_size: BlockSize(block_size),
             modules: Vec::new(),
             output_buffer: vec![0.0; block_size],
+            audio_output_module: None,
         }
     }
 
-    pub fn register_module(&mut self, m: Box<dyn Module + Send>) {
+    pub fn register_module(&mut self, m: Box<dyn Module + Send>) -> usize {
+        let id = self.modules.len();
         self.modules.push(m);
+        id
+    }
+
+    pub fn get_module_mut(&mut self, index: usize) -> Option<&mut Box<dyn Module + Send>> {
+        self.modules.get_mut(index)
+    }
+
+    pub fn set_audio_output_module(&mut self, module_idx: usize) {
+        if module_idx < self.modules.len() {
+            self.audio_output_module = Some(module_idx);
+        }
     }
 
     pub fn add_cable(&mut self, from_module: u32, from_port: u32, to_module: u32, to_port: u32) {
@@ -39,10 +54,36 @@ impl Engine {
     }
 
     pub fn process_block(&mut self) -> &[f32] {
-        // 1. Clear Master Output
+        let block_size = self.block_size.0;
+
+        // 1. Determine Input Channels for all modules
+        // Map (module_idx, input_port_idx) -> max_channels
+        let mut input_channels: HashMap<(usize, usize), usize> = HashMap::new();
+
+        for cable in &self.graph.cables {
+            let src_idx = cable.from_module as usize;
+            let dst_idx = cable.to_module as usize;
+            if src_idx < self.modules.len() && dst_idx < self.modules.len() {
+                // Get output channels from source
+                let src_ch = self.modules[src_idx].get_output_channels(cable.from_port as usize);
+                let entry = input_channels.entry((dst_idx, cable.to_port as usize)).or_insert(0);
+                *entry = (*entry).max(src_ch);
+            }
+        }
+
+        // Apply input channels (resizing buffers in modules)
+        for ((mod_idx, port_idx), channels) in input_channels {
+            if let Some(m) = self.modules.get_mut(mod_idx) {
+                // Ensure at least 1 channel
+                let ch = if channels == 0 { 1 } else { channels };
+                m.set_input_channels(port_idx, ch);
+            }
+        }
+
+        // 2. Clear Master Output
         self.output_buffer.fill(0.0);
 
-        // 2. Clear all module inputs
+        // 3. Clear all module inputs
         for m in &mut self.modules {
             for i in 0..m.num_inputs() {
                 if let Some(buf) = m.get_input_buffer(i) {
@@ -51,7 +92,7 @@ impl Engine {
             }
         }
 
-        // 3. Process Cables
+        // 4. Process Cables (Polyphonic Summing)
         let graph = &self.graph;
         let modules = &mut self.modules;
 
@@ -60,7 +101,6 @@ impl Engine {
             let dst_idx = cable.to_module as usize;
 
             if src_idx < modules.len() && dst_idx < modules.len() {
-                // Handle self-patching gracefully (skip for now or handle copy)
                 if src_idx != dst_idx {
                     let (src_mod, dst_mod) = if src_idx < dst_idx {
                         let (left, right) = modules.split_at_mut(dst_idx);
@@ -70,22 +110,31 @@ impl Engine {
                         (&mut right[0], &mut left[dst_idx])
                     };
 
-                    // Copy/Sum audio
-                    // We take a snapshot of output to avoid borrow checker issues if we needed to,
-                    // but here we have disjoint mutable borrows, so it's fine.
-                    if let Some(out_buf) = src_mod.get_output_buffer(cable.from_port as usize) {
-                        // Create a temporary copy to avoid holding the borrow?
-                        // Actually, we can just iterate.
-                        // But we need to access `dst_mod` while holding `out_buf`.
-                        // `out_buf` borrows from `src_mod`.
-                        // `dst_mod` is disjoint.
+                    let src_port = cable.from_port as usize;
+                    let dst_port = cable.to_port as usize;
 
-                        // However, to be safe and simple:
-                        let temp_out: Vec<f32> = out_buf.to_vec();
+                    let src_channels = src_mod.get_output_channels(src_port);
 
-                        if let Some(in_buf) = dst_mod.get_input_buffer(cable.to_port as usize) {
-                            for (s, d) in temp_out.iter().zip(in_buf.iter_mut()) {
-                                *d += *s;
+                    if let Some(out_buf) = src_mod.get_output_buffer(src_port) {
+                        // Temp copy
+                        let temp_out = out_buf.to_vec();
+
+                        if let Some(in_buf) = dst_mod.get_input_buffer(dst_port) {
+                            // Calculate dst channels from buffer size
+                            let dst_channels = in_buf.len() / block_size;
+                            let channels_to_copy = std::cmp::min(src_channels, dst_channels);
+
+                            for c in 0..channels_to_copy {
+                                let start = c * block_size;
+                                let end = start + block_size;
+
+                                if end <= temp_out.len() && end <= in_buf.len() {
+                                    let src_slice = &temp_out[start..end];
+                                    let dst_slice = &mut in_buf[start..end];
+                                    for (s, d) in src_slice.iter().zip(dst_slice.iter_mut()) {
+                                        *d += *s;
+                                    }
+                                }
                             }
                         }
                     }
@@ -93,14 +142,19 @@ impl Engine {
             }
         }
 
-        // 4. Process Modules and Sum to Master
-        for m in modules {
+        // 5. Process Modules
+        for m in modules.iter_mut() {
             m.process_block(self.block_size.0, self.sample_rate.0 as f32);
+        }
 
-            // Sum output 0 to master mix (Temporary hack)
-            if let Some(out_buf) = m.get_output_buffer(0) {
-                for (out, mix) in out_buf.iter().zip(self.output_buffer.iter_mut()) {
-                    *mix += *out;
+        // 6. Copy AudioOutput input to Master Output
+        if let Some(out_idx) = self.audio_output_module {
+            if let Some(module) = modules.get_mut(out_idx) {
+                if let Some(in_buf) = module.get_input_buffer(0) {
+                    // Take first channel (Mono)
+                    if in_buf.len() >= block_size {
+                        self.output_buffer.copy_from_slice(&in_buf[0..block_size]);
+                    }
                 }
             }
         }
