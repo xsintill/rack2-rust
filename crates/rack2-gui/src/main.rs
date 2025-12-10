@@ -30,6 +30,8 @@ struct RackApp {
     drag_state: Option<DragState>,
     module_drag: Option<ModuleDragState>,
     zoom: f32,
+    error_message: Option<String>,
+    error_open: bool,
 }
 
 const HP_WIDTH: f32 = 15.0;
@@ -123,6 +125,8 @@ impl RackApp {
             drag_state: None,
             module_drag: None,
             zoom: 1.0,
+            error_message: None,
+            error_open: false,
         }
     }
 }
@@ -141,6 +145,22 @@ impl eframe::App for RackApp {
         let row_height = ROW_HEIGHT * zoom;
 
         egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
+            if self.error_open {
+                let mut open = self.error_open;
+                egui::Window::new("Error")
+                    .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 10.0))
+                    .open(&mut open)
+                    .show(ctx, |ui| {
+                        if let Some(msg) = &self.error_message {
+                            ui.label(egui::RichText::new(msg).color(Color32::RED));
+                        }
+                        if ui.button("OK").clicked() {
+                            self.error_open = false;
+                            self.error_message = None;
+                        }
+                    });
+                self.error_open = open;
+            }
             ui.heading("Rack 2 Rust");
             ui.label(format!("Status: {}", self.status_msg));
             ui.label(format!("MIDI: {}", self.midi_port_name));
@@ -152,16 +172,21 @@ impl eframe::App for RackApp {
             let mut engine = self.engine.lock().unwrap();
 
             ui.horizontal(|ui| {
+                let old_json_path = self.json_path.clone();
                 if ui.button("Reload Patch").clicked() {
                     engine.clear();
                     if let Ok(content) = fs::read_to_string(&self.json_path) {
                         if let Err(e) = rack2_loader::load_from_json(&content, &mut *engine) {
                             self.status_msg = format!("Failed to reload: {}", e);
+                            self.error_message = Some(format!("Failed to reload: {}", e));
+                            self.error_open = true;
                         } else {
                             self.status_msg = "Reloaded successfully".to_string();
                         }
                     } else {
                         self.status_msg = "Failed to read patch file".to_string();
+                        self.error_message = Some("Failed to read patch file".to_string());
+                        self.error_open = true;
                     }
                 }
 
@@ -183,8 +208,35 @@ impl eframe::App for RackApp {
                             "test_patch_midi.json".to_string(),
                             "MIDI Input",
                         );
+                        ui.selectable_value(
+                            &mut self.json_path,
+                            "test_patch_distortion.json".to_string(),
+                            "Distortion",
+                        );
+                        ui.selectable_value(
+                            &mut self.json_path,
+                            "test_patch_dr909.json".to_string(),
+                            "DR909",
+                        );
                     },
                 );
+
+                if self.json_path != old_json_path {
+                    engine.clear();
+                    if let Ok(content) = fs::read_to_string(&self.json_path) {
+                        if let Err(e) = rack2_loader::load_from_json(&content, &mut *engine) {
+                            self.status_msg = format!("Failed to load: {}", e);
+                            self.error_message = Some(format!("Failed to load: {}", e));
+                            self.error_open = true;
+                        } else {
+                            self.status_msg = format!("Loaded {}", self.json_path);
+                        }
+                    } else {
+                        self.status_msg = format!("Failed to read {}", self.json_path);
+                        self.error_message = Some(format!("Failed to read {}", self.json_path));
+                        self.error_open = true;
+                    }
+                }
             });
         });
 
@@ -416,6 +468,28 @@ impl eframe::App for RackApp {
                                                     }
                                                 } else if module.name() == "Sequencer" {
                                                     0.0..=1.0
+                                                } else if module.name() == "Distortion" {
+                                                    if p == 0 {
+                                                        0.0..=20.0 // Drive
+                                                    } else if p == 1 {
+                                                        0.0..=1.0 // Mix
+                                                    } else {
+                                                        0.0..=2.0 // Level
+                                                    }
+                                                } else if module.name() == "DR909" {
+                                                    match module.param_name(p).as_str() {
+                                                        "Mix Level" => 0.0..=1.0,
+                                                        "Accent Sens" => 0.0..=1.0,
+                                                        "Kick Tone" => 30.0..=120.0,
+                                                        "Kick Decay" => 0.02..=1.5,
+                                                        "Snare Decay" => 0.05..=1.2,
+                                                        "Hats Decay" => 0.01..=1.0,
+                                                        "Clap Decay" => 0.1..=1.2,
+                                                        "Cym Decay" => 0.2..=2.5,
+                                                        "Tom Decay" => 0.1..=1.5,
+                                                        "Hats Tone" => 5000.0..=12000.0,
+                                                        _ => 0.0..=1.0,
+                                                    }
                                                 } else {
                                                     0.0..=1.0
                                                 };

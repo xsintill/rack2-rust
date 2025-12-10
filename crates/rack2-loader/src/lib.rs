@@ -1,6 +1,8 @@
 use rack2_core::patch::Patch;
 use rack2_dsp::{
     amp::{Gain, VCA},
+    distortion::Distortion,
+    dr909::Dr909,
     env::ADSR,
     filter::VCF,
     lfo::LFO,
@@ -37,6 +39,8 @@ pub fn load_from_json(json: &str, engine: &mut Engine) -> Result<(), String> {
             "Sequencer" => Box::new(Sequencer::new()),
             "MidiInput" => Box::new(MidiInput::new()),
             "AudioOutput" => Box::new(AudioOutput::new()),
+            "Distortion" => Box::new(Distortion::new()),
+            "DR909" => Box::new(Dr909::new()),
             _ => return Err(format!("Unknown module type: {}", mod_def.kind)),
         };
 

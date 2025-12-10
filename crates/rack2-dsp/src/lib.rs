@@ -4,6 +4,8 @@ pub mod signal {
 }
 
 pub mod amp;
+pub mod distortion;
+pub mod dr909;
 pub mod env;
 pub mod filter;
 pub mod lfo;

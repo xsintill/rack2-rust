@@ -1,0 +1,46 @@
+{
+  "name": "Patch",
+  "modules": [
+    {
+      "id": 0,
+      "kind": "SineOsc",
+      "params": {
+        "Freq": 750.0
+      },
+      "row": 0,
+      "position": 56
+    },
+    {
+      "id": 1,
+      "kind": "Distortion",
+      "params": {
+        "Drive": 10.8,
+        "Mix": 0.86,
+        "Level": 1.65
+      },
+      "row": 0,
+      "position": 10
+    },
+    {
+      "id": 2,
+      "kind": "AudioOutput",
+      "params": {},
+      "row": 1,
+      "position": 31
+    }
+  ],
+  "cables": [
+    {
+      "from_module": 0,
+      "from_port": 0,
+      "to_module": 1,
+      "to_port": 0
+    },
+    {
+      "from_module": 1,
+      "from_port": 0,
+      "to_module": 2,
+      "to_port": 0
+    }
+  ]
+}

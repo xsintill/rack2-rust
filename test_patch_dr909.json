@@ -1,0 +1,14 @@
+{
+  "name": "DR909 Test",
+  "modules": [
+    { "id": 1, "kind": "LFO", "params": { "Freq": 2.0 }, "row": 0, "position": 0 },
+    { "id": 2, "kind": "LFO", "params": { "Freq": 3.0 }, "row": 0, "position": 12 },
+    { "id": 3, "kind": "DR909", "params": { "Mix Level": 0.8, "Accent Sens": 0.5 }, "row": 0, "position": 24 },
+    { "id": 4, "kind": "AudioOutput", "params": {}, "row": 0, "position": 70 }
+  ],
+  "cables": [
+    { "from_module": 1, "from_port": 3, "to_module": 3, "to_port": 0 },
+    { "from_module": 2, "from_port": 3, "to_module": 3, "to_port": 1 },
+    { "from_module": 3, "from_port": 0, "to_module": 4, "to_port": 0 }
+  ]
+}

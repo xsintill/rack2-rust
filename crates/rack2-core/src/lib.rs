@@ -62,6 +62,7 @@ pub mod patch {
 
     #[derive(Debug, Default, Clone, Serialize, Deserialize)]
     pub struct Patch {
+        #[serde(default)]
         pub name: String,
         pub modules: Vec<ModuleDef>,
         pub cables: Vec<Cable>,
