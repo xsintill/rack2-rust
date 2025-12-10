@@ -130,17 +130,17 @@ impl RackApp {
 impl eframe::App for RackApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Handle Zoom
-        if ctx.input(|i| i.modifiers.ctrl) {
-            let scroll_delta = ctx.input(|i| i.pointer.scroll_delta.y);
-            if scroll_delta != 0.0 {
-                let zoom_delta = if scroll_delta > 0.0 { 0.1 } else { -0.1 };
-                self.zoom = (self.zoom + zoom_delta).clamp(0.25, 4.0);
-            }
+        let zoom_delta = ctx.input(|i| i.zoom_delta());
+        if zoom_delta != 1.0 {
+            self.zoom = (self.zoom * zoom_delta).clamp(0.25, 4.0);
         }
 
-        ctx.set_pixels_per_point(_frame.info().native_pixels_per_point.unwrap_or(1.0) * self.zoom);
+        // Apply Zoom locally to Rack, not globally
+        let zoom = self.zoom;
+        let hp_width = HP_WIDTH * zoom;
+        let row_height = ROW_HEIGHT * zoom;
 
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
             ui.heading("Rack 2 Rust");
             ui.label(format!("Status: {}", self.status_msg));
             ui.label(format!("MIDI: {}", self.midi_port_name));
@@ -186,136 +186,157 @@ impl eframe::App for RackApp {
                     },
                 );
             });
+        });
 
-            ui.separator();
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let mut engine = self.engine.lock().unwrap(); // Lock again for CentralPanel
 
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                let start_pos = ui.cursor().min;
-                let mut port_locations: HashMap<(usize, bool, usize), Pos2> = HashMap::new();
+            egui::ScrollArea::both().enable_scrolling(!ui.input(|i| i.modifiers.ctrl)).show(
+                ui,
+                |ui| {
+                    // Apply zoom to style for this scope
+                    ui.style_mut().spacing.item_spacing *= zoom;
+                    ui.style_mut().spacing.button_padding *= zoom;
+                    ui.style_mut().spacing.indent *= zoom;
+                    ui.style_mut().spacing.interact_size *= zoom;
+                    ui.style_mut().spacing.slider_width *= zoom;
+                    // ui.style_mut().override_text_style = Some(egui::TextStyle::Body); // Use proportional font everywhere?
 
-                // Snapshot cables to avoid borrowing engine inside the loop
-                let cables_snapshot = engine.cables().to_vec();
-                let mut visual_positions = engine.module_positions.clone();
-
-                enum CableAction {
-                    Remove(usize),
-                    Add(u32, u32, u32, u32),
-                }
-                let mut cable_actions = Vec::new();
-
-                // Handle ESC to cancel module drag
-                if self.module_drag.is_some() && ui.input(|i| i.key_pressed(Key::Escape)) {
-                    self.module_drag = None;
-                }
-
-                // Logic to resolve drag collisions and calculate valid drop spot
-                let mut drop_spot = None; // (row, hp)
-
-                if let Some(d_idx) = self.module_drag.as_ref().map(|d| d.index) {
-                    if let Some(drag) = &self.module_drag {
-                        let mouse_pos = ui.input(|i| i.pointer.hover_pos()).unwrap_or(start_pos);
-                        let new_pos = mouse_pos + drag.offset;
-                        let rel_pos = new_pos - start_pos;
-                        let snap_hp = (rel_pos.x / HP_WIDTH).round().max(0.0) as usize;
-                        let snap_row = (rel_pos.y / ROW_HEIGHT).round().max(0.0) as usize;
-
-                        let drag_w = engine.modules()[d_idx].hp();
-
-                        // 1. Collect modules in the target row (excluding dragged)
-                        let mut row_modules: Vec<(usize, usize, usize)> = visual_positions
-                            .iter()
-                            .enumerate()
-                            .filter(|(i, (r, _))| *i != d_idx && *r == snap_row)
-                            .map(|(i, (_, p))| (i, *p, engine.modules()[i].hp()))
-                            .collect();
-
-                        // Sort by HP position
-                        row_modules.sort_by_key(|k| k.1);
-
-                        // 2. Determine Insertion Point (Push Start) based on Midpoint
-                        let mut push_start_idx = row_modules.len();
-                        for (idx, (_mod_idx, hp, w)) in row_modules.iter().enumerate() {
-                            let center_hp = *hp as f32 + *w as f32 / 2.0;
-                            if (snap_hp as f32) < center_hp {
-                                push_start_idx = idx;
-                                break;
-                            }
-                        }
-
-                        // 3. Constrain Drop HP (Prevent overlap with left neighbor)
-                        let mut valid_hp = snap_hp;
-                        if push_start_idx > 0 {
-                            let (_, prev_hp, prev_w) = row_modules[push_start_idx - 1];
-                            if valid_hp < prev_hp + prev_w {
-                                valid_hp = prev_hp + prev_w;
-                            }
-                        }
-
-                        drop_spot = Some((snap_row, valid_hp));
-
-                        // 4. Apply Push to visual_positions
-                        let mut current_frontier = valid_hp + drag_w;
-                        for i in push_start_idx..row_modules.len() {
-                            let (mod_idx, hp, w) = row_modules[i];
-                            if hp < current_frontier {
-                                visual_positions[mod_idx] = (snap_row, current_frontier);
-                                current_frontier += w;
-                            } else {
-                                // No more collisions, but we must update current_frontier for checking next
-                                current_frontier = hp + w;
-                            }
-                        }
+                    // Scale all text styles
+                    for (_style, font_id) in ui.style_mut().text_styles.iter_mut() {
+                        font_id.size *= zoom;
                     }
-                }
 
-                // Calculate content size based on VISUAL positions
-                let mut max_hp = 0;
-                let mut max_row = 0;
-                for (i, (row, hp)) in visual_positions.iter().enumerate() {
-                    if i < engine.modules().len() {
-                        let w = engine.modules()[i].hp();
-                        if *row > max_row {
-                            max_row = *row;
-                        }
-                        if hp + w > max_hp {
-                            max_hp = hp + w;
-                        }
+                    let start_pos = ui.cursor().min;
+                    let mut port_locations: HashMap<(usize, bool, usize), Pos2> = HashMap::new();
+
+                    // Snapshot cables to avoid borrowing engine inside the loop
+                    let cables_snapshot = engine.cables().to_vec();
+                    let mut visual_positions = engine.module_positions.clone();
+
+                    enum CableAction {
+                        Remove(usize),
+                        Add(u32, u32, u32, u32),
                     }
-                }
-                // Ensure drop spot is covered
-                if let Some((r, h)) = drop_spot {
+                    let mut cable_actions = Vec::new();
+
+                    // Handle ESC to cancel module drag
+                    if self.module_drag.is_some() && ui.input(|i| i.key_pressed(Key::Escape)) {
+                        self.module_drag = None;
+                    }
+
+                    // Logic to resolve drag collisions and calculate valid drop spot
+                    let mut drop_spot = None; // (row, hp)
+
                     if let Some(d_idx) = self.module_drag.as_ref().map(|d| d.index) {
-                        let w = engine.modules()[d_idx].hp();
-                        if r > max_row {
-                            max_row = r;
-                        }
-                        if h + w > max_hp {
-                            max_hp = h + w;
+                        if let Some(drag) = &self.module_drag {
+                            let mouse_pos =
+                                ui.input(|i| i.pointer.hover_pos()).unwrap_or(start_pos);
+                            let new_pos = mouse_pos + drag.offset;
+                            let rel_pos = new_pos - start_pos;
+                            let snap_hp = (rel_pos.x / hp_width).round().max(0.0) as usize;
+                            let snap_row = (rel_pos.y / row_height).round().max(0.0) as usize;
+
+                            let drag_w = engine.modules()[d_idx].hp();
+
+                            // 1. Collect modules in the target row (excluding dragged)
+                            let mut row_modules: Vec<(usize, usize, usize)> = visual_positions
+                                .iter()
+                                .enumerate()
+                                .filter(|(i, (r, _))| *i != d_idx && *r == snap_row)
+                                .map(|(i, (_, p))| (i, *p, engine.modules()[i].hp()))
+                                .collect();
+
+                            // Sort by HP position
+                            row_modules.sort_by_key(|k| k.1);
+
+                            // 2. Determine Insertion Point (Push Start) based on Midpoint
+                            let mut push_start_idx = row_modules.len();
+                            for (idx, (_mod_idx, hp, w)) in row_modules.iter().enumerate() {
+                                let center_hp = *hp as f32 + *w as f32 / 2.0;
+                                if (snap_hp as f32) < center_hp {
+                                    push_start_idx = idx;
+                                    break;
+                                }
+                            }
+
+                            // 3. Constrain Drop HP (Prevent overlap with left neighbor)
+                            let mut valid_hp = snap_hp;
+                            if push_start_idx > 0 {
+                                let (_, prev_hp, prev_w) = row_modules[push_start_idx - 1];
+                                if valid_hp < prev_hp + prev_w {
+                                    valid_hp = prev_hp + prev_w;
+                                }
+                            }
+
+                            drop_spot = Some((snap_row, valid_hp));
+
+                            // 4. Apply Push to visual_positions
+                            let mut current_frontier = valid_hp + drag_w;
+                            for i in push_start_idx..row_modules.len() {
+                                let (mod_idx, hp, w) = row_modules[i];
+                                if hp < current_frontier {
+                                    visual_positions[mod_idx] = (snap_row, current_frontier);
+                                    current_frontier += w;
+                                } else {
+                                    // No more collisions, but we must update current_frontier for checking next
+                                    current_frontier = hp + w;
+                                }
+                            }
                         }
                     }
-                }
 
-                let content_width = (max_hp as f32 * HP_WIDTH).max(800.0) + 100.0;
-                let content_height = ((max_row + 1) as f32 * ROW_HEIGHT).max(600.0) + 200.0;
+                    // Calculate content size based on VISUAL positions
+                    let mut max_hp = 0;
+                    let mut max_row = 0;
+                    for (i, (row, hp)) in visual_positions.iter().enumerate() {
+                        if i < engine.modules().len() {
+                            let w = engine.modules()[i].hp();
+                            if *row > max_row {
+                                max_row = *row;
+                            }
+                            if hp + w > max_hp {
+                                max_hp = hp + w;
+                            }
+                        }
+                    }
+                    // Ensure drop spot is covered
+                    if let Some((r, h)) = drop_spot {
+                        if let Some(d_idx) = self.module_drag.as_ref().map(|d| d.index) {
+                            let w = engine.modules()[d_idx].hp();
+                            if r > max_row {
+                                max_row = r;
+                            }
+                            if h + w > max_hp {
+                                max_hp = h + w;
+                            }
+                        }
+                    }
 
-                ui.allocate_rect(
-                    egui::Rect::from_min_size(start_pos, egui::vec2(content_width, content_height)),
-                    egui::Sense::hover(),
-                );
+                    let content_width = (max_hp as f32 * hp_width).max(800.0) + 100.0;
+                    let content_height = ((max_row + 1) as f32 * row_height).max(600.0) + 200.0;
 
-                let dragged_idx = self.module_drag.as_ref().map(|d| d.index);
+                    ui.allocate_rect(
+                        egui::Rect::from_min_size(
+                            start_pos,
+                            egui::vec2(content_width, content_height),
+                        ),
+                        egui::Sense::hover(),
+                    );
 
-                // Helper closure to draw a module
-                let draw_module =
-                    |ui: &mut egui::Ui,
-                     i: usize,
-                     module: &mut dyn rack2_plugin_api::Module,
-                     rect: egui::Rect,
-                     is_dragged: bool,
-                     module_drag: &mut Option<ModuleDragState>,
-                     drag_state: &mut Option<DragState>,
-                     cable_actions: &mut Vec<CableAction>,
-                     port_locations: &mut HashMap<(usize, bool, usize), Pos2>| {
+                    let dragged_idx = self.module_drag.as_ref().map(|d| d.index);
+
+                    // Helper closure to draw a module
+                    let draw_module = |ui: &mut egui::Ui,
+                                       i: usize,
+                                       module: &mut dyn rack2_plugin_api::Module,
+                                       rect: egui::Rect,
+                                       is_dragged: bool,
+                                       module_drag: &mut Option<ModuleDragState>,
+                                       drag_state: &mut Option<DragState>,
+                                       cable_actions: &mut Vec<CableAction>,
+                                       port_locations: &mut HashMap<(usize, bool, usize), Pos2>,
+                                       zoom: f32| {
                         // Create a child UI at the specific rect
                         let mut ui = ui.child_ui(rect, egui::Layout::top_down(egui::Align::Min));
                         // ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::RED)); // Debug bounds
@@ -330,9 +351,9 @@ impl eframe::App for RackApp {
 
                         ui.push_id(i, |ui| {
                             ui.vertical(|ui| {
-                                ui.add_space(4.0);
+                                ui.add_space(4.0 * zoom);
                                 // Header with Drag Interaction
-                                let header_height = 30.0;
+                                let header_height = 30.0 * zoom;
                                 let (header_rect, header_resp) = ui.allocate_exact_size(
                                     egui::vec2(ui.available_width(), header_height),
                                     egui::Sense::click_and_drag(),
@@ -350,7 +371,7 @@ impl eframe::App for RackApp {
                                     header_rect.center(),
                                     egui::Align2::CENTER_CENTER,
                                     format!("{} [{}]", module.name(), i),
-                                    egui::FontId::proportional(16.0),
+                                    egui::FontId::proportional(16.0 * zoom),
                                     Color32::WHITE,
                                 );
 
@@ -372,9 +393,9 @@ impl eframe::App for RackApp {
                                 }
 
                                 // Padding for content
-                                ui.add_space(10.0);
+                                ui.add_space(10.0 * zoom);
                                 ui.horizontal(|ui| {
-                                    ui.add_space(10.0);
+                                    ui.add_space(10.0 * zoom);
                                     ui.vertical(|ui| {
                                         // Params
                                         if module.num_params() > 0 {
@@ -422,7 +443,10 @@ impl eframe::App for RackApp {
                                                         ui.horizontal(|ui| {
                                                             let (rect, resp) = ui
                                                                 .allocate_exact_size(
-                                                                    egui::vec2(16.0, 16.0),
+                                                                    egui::vec2(
+                                                                        16.0 * zoom,
+                                                                        16.0 * zoom,
+                                                                    ),
                                                                     egui::Sense::click_and_drag(),
                                                                 );
 
@@ -509,13 +533,16 @@ impl eframe::App for RackApp {
 
                                                             ui.painter().circle_filled(
                                                                 rect.center(),
-                                                                6.0,
+                                                                6.0 * zoom,
                                                                 color,
                                                             );
                                                             ui.painter().circle_stroke(
                                                                 rect.center(),
-                                                                6.0,
-                                                                Stroke::new(1.0, Color32::GRAY),
+                                                                6.0 * zoom,
+                                                                Stroke::new(
+                                                                    1.0 * zoom,
+                                                                    Color32::GRAY,
+                                                                ),
                                                             );
                                                             port_locations.insert(
                                                                 (i, true, p),
@@ -540,7 +567,10 @@ impl eframe::App for RackApp {
                                                             ui.label(format!("{}", p));
                                                             let (rect, resp) = ui
                                                                 .allocate_exact_size(
-                                                                    egui::vec2(16.0, 16.0),
+                                                                    egui::vec2(
+                                                                        16.0 * zoom,
+                                                                        16.0 * zoom,
+                                                                    ),
                                                                     egui::Sense::click_and_drag(),
                                                                 );
 
@@ -595,13 +625,16 @@ impl eframe::App for RackApp {
 
                                                             ui.painter().circle_filled(
                                                                 rect.center(),
-                                                                6.0,
+                                                                6.0 * zoom,
                                                                 color,
                                                             );
                                                             ui.painter().circle_stroke(
                                                                 rect.center(),
-                                                                6.0,
-                                                                Stroke::new(1.0, Color32::GRAY),
+                                                                6.0 * zoom,
+                                                                Stroke::new(
+                                                                    1.0 * zoom,
+                                                                    Color32::GRAY,
+                                                                ),
                                                             );
                                                             port_locations.insert(
                                                                 (i, false, p),
@@ -619,190 +652,193 @@ impl eframe::App for RackApp {
                         });
                     };
 
-                // Pass 1: Render Non-Dragged Modules using VISUAL POSITIONS
-                for (i, module) in engine.modules_mut().iter_mut().enumerate() {
-                    if Some(i) == dragged_idx {
-                        continue;
+                    // Pass 1: Render Non-Dragged Modules using VISUAL POSITIONS
+                    for (i, module) in engine.modules_mut().iter_mut().enumerate() {
+                        if Some(i) == dragged_idx {
+                            continue;
+                        }
+
+                        if let Some(&(row, hp)) = visual_positions.get(i) {
+                            let pos = start_pos
+                                + egui::vec2(hp as f32 * hp_width, row as f32 * row_height);
+                            let width = module.hp() as f32 * hp_width;
+                            let rect = egui::Rect::from_min_size(
+                                pos,
+                                egui::vec2(width, row_height - 10.0),
+                            );
+
+                            draw_module(
+                                ui,
+                                i,
+                                module.as_mut(),
+                                rect,
+                                false,
+                                &mut self.module_drag,
+                                &mut self.drag_state,
+                                &mut cable_actions,
+                                &mut port_locations,
+                                zoom,
+                            );
+                        }
                     }
 
-                    if let Some(&(row, hp)) = visual_positions.get(i) {
-                        let pos =
-                            start_pos + egui::vec2(hp as f32 * HP_WIDTH, row as f32 * ROW_HEIGHT);
-                        let width = module.hp() as f32 * HP_WIDTH;
-                        let rect =
-                            egui::Rect::from_min_size(pos, egui::vec2(width, ROW_HEIGHT - 10.0));
+                    // Pass 2: Render Dragged Module
+                    if let Some(d_idx) = dragged_idx {
+                        if let Some(drag) = &self.module_drag {
+                            // Calculate Position
+                            let mouse_pos =
+                                ui.input(|i| i.pointer.hover_pos()).unwrap_or(start_pos);
+                            let new_pos = mouse_pos + drag.offset;
 
-                        draw_module(
-                            ui,
-                            i,
-                            module.as_mut(),
-                            rect,
-                            false,
-                            &mut self.module_drag,
-                            &mut self.drag_state,
-                            &mut cable_actions,
-                            &mut port_locations,
-                        );
-                    }
-                }
+                            // Use Drop Spot from logic above for Highlight
+                            let (snap_row, snap_hp) = drop_spot.unwrap_or((0, 0));
 
-                // Pass 2: Render Dragged Module
-                if let Some(d_idx) = dragged_idx {
-                    if let Some(drag) = &self.module_drag {
-                        // Calculate Position
-                        let mouse_pos = ui.input(|i| i.pointer.hover_pos()).unwrap_or(start_pos);
-                        let new_pos = mouse_pos + drag.offset;
+                            // Draw Highlight at Snap Position
+                            let module = &mut engine.modules_mut()[d_idx];
+                            let width = module.hp() as f32 * hp_width;
+                            let snap_rect = egui::Rect::from_min_size(
+                                start_pos
+                                    + egui::vec2(
+                                        snap_hp as f32 * hp_width,
+                                        snap_row as f32 * row_height,
+                                    ),
+                                egui::vec2(width, row_height - 10.0),
+                            );
 
-                        // Use Drop Spot from logic above for Highlight
-                        let (snap_row, snap_hp) = drop_spot.unwrap_or((0, 0));
+                            ui.painter().rect_filled(
+                                snap_rect,
+                                5.0,
+                                Color32::from_rgba_premultiplied(255, 255, 255, 50),
+                            );
 
-                        // Draw Highlight at Snap Position
-                        let module = &mut engine.modules_mut()[d_idx];
-                        let width = module.hp() as f32 * HP_WIDTH;
-                        let snap_rect = egui::Rect::from_min_size(
-                            start_pos
-                                + egui::vec2(
-                                    snap_hp as f32 * HP_WIDTH,
-                                    snap_row as f32 * ROW_HEIGHT,
-                                ),
-                            egui::vec2(width, ROW_HEIGHT - 10.0),
-                        );
+                            // Draw Module at dragged position
+                            let drag_rect = egui::Rect::from_min_size(
+                                new_pos,
+                                egui::vec2(width, row_height - 10.0),
+                            );
+                            draw_module(
+                                ui,
+                                d_idx,
+                                module.as_mut(),
+                                drag_rect,
+                                true,
+                                &mut self.module_drag,
+                                &mut self.drag_state,
+                                &mut cable_actions,
+                                &mut port_locations,
+                                zoom,
+                            );
 
-                        ui.painter().rect_filled(
-                            snap_rect,
-                            5.0,
-                            Color32::from_rgba_premultiplied(255, 255, 255, 50),
-                        );
+                            // Handle Release
+                            if ui.input(|i| i.pointer.any_released()) {
+                                // Apply Move
+                                engine.set_module_position(d_idx, snap_row, snap_hp);
+                                self.module_drag = None;
 
-                        // Draw Module at dragged position
-                        let drag_rect = egui::Rect::from_min_size(
-                            new_pos,
-                            egui::vec2(width, ROW_HEIGHT - 10.0),
-                        );
-                        draw_module(
-                            ui,
-                            d_idx,
-                            module.as_mut(),
-                            drag_rect,
-                            true,
-                            &mut self.module_drag,
-                            &mut self.drag_state,
-                            &mut cable_actions,
-                            &mut port_locations,
-                        );
-
-                        // Handle Release
-                        if ui.input(|i| i.pointer.any_released()) {
-                            // Apply Move
-                            engine.set_module_position(d_idx, snap_row, snap_hp);
-                            self.module_drag = None;
-
-                            // Save Patch
-                            let patch = engine.to_patch();
-                            if let Ok(json) = serde_json::to_string_pretty(&patch) {
-                                if let Err(e) = fs::write(&self.json_path, json) {
-                                    eprintln!("Failed to save patch: {}", e);
-                                } else {
-                                    println!("Patch saved to {}", self.json_path);
+                                // Save Patch
+                                let patch = engine.to_patch();
+                                if let Ok(json) = serde_json::to_string_pretty(&patch) {
+                                    if let Err(e) = fs::write(&self.json_path, json) {
+                                        eprintln!("Failed to save patch: {}", e);
+                                    } else {
+                                        println!("Patch saved to {}", self.json_path);
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                // Apply deferred cable actions
-                let mut removals: Vec<usize> = cable_actions
-                    .iter()
-                    .filter_map(|a| match a {
-                        CableAction::Remove(idx) => Some(*idx),
-                        _ => None,
-                    })
-                    .collect();
-                removals.sort_by(|a, b| b.cmp(a));
-                removals.dedup();
-                for idx in removals {
-                    engine.remove_cable(idx);
-                }
-                for action in cable_actions {
-                    if let CableAction::Add(fm, fp, tm, tp) = action {
-                        engine.add_cable(fm, fp, tm, tp);
+                    // Apply deferred cable actions
+                    let mut removals: Vec<usize> = cable_actions
+                        .iter()
+                        .filter_map(|a| match a {
+                            CableAction::Remove(idx) => Some(*idx),
+                            _ => None,
+                        })
+                        .collect();
+                    removals.sort_by(|a, b| b.cmp(a));
+                    removals.dedup();
+                    for idx in removals {
+                        engine.remove_cable(idx);
                     }
-                }
+                    for action in cable_actions {
+                        if let CableAction::Add(fm, fp, tm, tp) = action {
+                            engine.add_cable(fm, fp, tm, tp);
+                        }
+                    }
 
-                // Draw Cables
-                for (_i, cable) in engine.cables().iter().enumerate() {
-                    let from_pos = port_locations.get(&(
-                        cable.from_module as usize,
-                        false,
-                        cable.from_port as usize,
-                    ));
-                    let to_pos = port_locations.get(&(
-                        cable.to_module as usize,
-                        true,
-                        cable.to_port as usize,
-                    ));
-
-                    if let (Some(from), Some(to)) = (from_pos, to_pos) {
-                        let color = Color32::from_rgb(200, 200, 100);
-                        let control1 = *from + egui::vec2(0.0, 50.0);
-                        let control2 = *to + egui::vec2(0.0, -50.0);
-
-                        let bezier = egui::epaint::CubicBezierShape::from_points_stroke(
-                            [*from, control1, control2, *to],
+                    // Pass 3: Draw Cables
+                    for c in &cables_snapshot {
+                        let from_pos = port_locations.get(&(
+                            c.from_module as usize,
                             false,
-                            Color32::TRANSPARENT,
-                            Stroke::new(3.0, color),
-                        );
-                        ui.painter().add(bezier);
-                    }
-                }
+                            c.from_port as usize,
+                        ));
+                        let to_pos =
+                            port_locations.get(&(c.to_module as usize, true, c.to_port as usize));
 
-                // Draw Dragging Cable
-                if let Some(drag) = &self.drag_state {
-                    if let Some(mouse_pos) = ui.input(|i| i.pointer.hover_pos()) {
-                        let start = if drag.from_is_input {
-                            port_locations.get(&(drag.from_module, true, drag.from_port))
-                        } else {
-                            port_locations.get(&(drag.from_module, false, drag.from_port))
-                        };
-
-                        if let Some(start_pos) = start {
-                            let color = Color32::WHITE;
-                            let (c1, c2) = if drag.from_is_input {
-                                (
-                                    *start_pos + egui::vec2(0.0, -50.0),
-                                    mouse_pos + egui::vec2(0.0, 50.0),
-                                )
-                            } else {
-                                (
-                                    *start_pos + egui::vec2(0.0, 50.0),
-                                    mouse_pos + egui::vec2(0.0, -50.0),
-                                )
-                            };
+                        if let (Some(from), Some(to)) = (from_pos, to_pos) {
+                            let color = Color32::from_rgb(200, 200, 255);
+                            let control1 = *from + egui::vec2(0.0, 50.0 * zoom);
+                            let control2 = *to + egui::vec2(0.0, -50.0 * zoom);
 
                             let bezier = egui::epaint::CubicBezierShape::from_points_stroke(
-                                [*start_pos, c1, c2, mouse_pos],
+                                [*from, control1, control2, *to],
                                 false,
                                 Color32::TRANSPARENT,
-                                Stroke::new(3.0, color),
+                                Stroke::new(3.0 * zoom, color),
                             );
                             ui.painter().add(bezier);
                         }
                     }
 
-                    if ui.input(|i| i.pointer.any_released()) {
-                        if let Some(orig) = &drag.original_cable {
-                            engine.add_cable(
-                                orig.from_module,
-                                orig.from_port,
-                                orig.to_module,
-                                orig.to_port,
-                            );
+                    // Draw Dragging Cable
+                    if let Some(drag) = &self.drag_state {
+                        if let Some(mouse_pos) = ui.input(|i| i.pointer.hover_pos()) {
+                            let start = if drag.from_is_input {
+                                port_locations.get(&(drag.from_module, true, drag.from_port))
+                            } else {
+                                port_locations.get(&(drag.from_module, false, drag.from_port))
+                            };
+
+                            if let Some(start_pos) = start {
+                                let color = Color32::WHITE;
+                                let (c1, c2) = if drag.from_is_input {
+                                    (
+                                        *start_pos + egui::vec2(0.0, -50.0 * zoom),
+                                        mouse_pos + egui::vec2(0.0, 50.0 * zoom),
+                                    )
+                                } else {
+                                    (
+                                        *start_pos + egui::vec2(0.0, 50.0 * zoom),
+                                        mouse_pos + egui::vec2(0.0, -50.0 * zoom),
+                                    )
+                                };
+
+                                let bezier = egui::epaint::CubicBezierShape::from_points_stroke(
+                                    [*start_pos, c1, c2, mouse_pos],
+                                    false,
+                                    Color32::TRANSPARENT,
+                                    Stroke::new(3.0 * zoom, color),
+                                );
+                                ui.painter().add(bezier);
+                            }
                         }
-                        self.drag_state = None;
+
+                        if ui.input(|i| i.pointer.any_released()) {
+                            if let Some(orig) = &drag.original_cable {
+                                engine.add_cable(
+                                    orig.from_module,
+                                    orig.from_port,
+                                    orig.to_module,
+                                    orig.to_port,
+                                );
+                            }
+                            self.drag_state = None;
+                        }
                     }
-                }
-            });
+                },
+            );
         });
 
         // Request repaint to keep UI responsive
