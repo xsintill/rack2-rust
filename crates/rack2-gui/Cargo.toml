@@ -19,3 +19,4 @@ midir = "0.9"
 crossbeam-channel = "0.5"
 rfd = "0.16.0"
 directories = "6.0.0"
+serde = { version = "1.0.228", features = ["derive"] }

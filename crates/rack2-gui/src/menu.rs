@@ -51,40 +51,32 @@ pub fn show_menu_bar(ctx: &egui::Context, app: &mut RackApp) {
                             .set_directory(user_dir.unwrap_or(std::path::PathBuf::from(".")))
                             .pick_file()
                         {
-                            let mut engine = app.engine.lock().unwrap();
-                            engine.clear();
-                            if let Ok(content) = std::fs::read_to_string(&path) {
-                                if let Ok(_) = rack2_loader::load_from_json(&content, &mut *engine)
-                                {
-                                    app.current_path = Some(path);
-                                    app.is_dirty = false;
-                                    app.status_msg = "Loaded patch".to_string();
-                                } else {
-                                    app.status_msg = "Failed to parse patch".to_string();
-                                }
-                            } else {
-                                app.status_msg = "Failed to read file".to_string();
-                            }
+                            app.load_patch(path);
                         }
                     }
 
                     // Open Recent Submenu
-                    ui.menu_button(RichText::new("Open recent").color(Color32::RED), |ui| {
+                    ui.menu_button("Open recent", |ui| {
                         ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
                             if app.recent_files.is_empty() {
                                 ui.label(RichText::new("No recent files").color(Color32::RED));
                             } else {
+                                let mut file_to_load = None;
                                 for file in &app.recent_files {
-                                    if ui
-                                        .add(
-                                            Button::new(RichText::new(file).color(Color32::RED))
-                                                .wrap(false),
-                                        )
-                                        .clicked()
-                                    {
-                                        println!("Opening recent file: {}", file);
+                                    // Display without extension
+                                    let label = file
+                                        .file_stem()
+                                        .and_then(|s| s.to_str())
+                                        .unwrap_or("Unknown");
+
+                                    if ui.add(Button::new(label).wrap(false)).clicked() {
+                                        file_to_load = Some(file.clone());
                                         ui.close_menu();
                                     }
+                                }
+
+                                if let Some(path) = file_to_load {
+                                    app.load_patch(path);
                                 }
                             }
                         });
@@ -123,9 +115,11 @@ pub fn show_menu_bar(ctx: &egui::Context, app: &mut RackApp) {
                                 let patch = engine.to_patch();
                                 if let Ok(json) = serde_json::to_string_pretty(&patch) {
                                     if std::fs::write(&path, json).is_ok() {
-                                        app.current_path = Some(path);
+                                        drop(engine); // Unlock before mutating app
+                                        app.current_path = Some(path.clone());
                                         app.is_dirty = false;
                                         app.status_msg = "Saved".to_string();
+                                        app.add_recent_file(path);
                                     }
                                 }
                             }
@@ -150,22 +144,36 @@ pub fn show_menu_bar(ctx: &egui::Context, app: &mut RackApp) {
                             let patch = engine.to_patch();
                             if let Ok(json) = serde_json::to_string_pretty(&patch) {
                                 if std::fs::write(&path, json).is_ok() {
-                                    app.current_path = Some(path);
+                                    drop(engine); // Unlock before mutating app
+                                    app.current_path = Some(path.clone());
                                     app.is_dirty = false;
                                     app.status_msg = "Saved".to_string();
+                                    app.add_recent_file(path);
                                 }
                             }
                         }
                     }
 
-                    if ui
-                        .add(
-                            Button::new(RichText::new("Save a copy").color(Color32::RED))
-                                .wrap(false),
-                        )
-                        .clicked()
-                    {
+                    if ui.add(Button::new("Save a copy").wrap(false)).clicked() {
                         ui.close_menu();
+                        let user_dir = RackApp::get_user_dir();
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Rack 2 Patch", &["rack"])
+                            .set_directory(user_dir.unwrap_or(std::path::PathBuf::from(".")))
+                            .save_file()
+                        {
+                            let engine = app.engine.lock().unwrap();
+                            let patch = engine.to_patch();
+                            if let Ok(json) = serde_json::to_string_pretty(&patch) {
+                                if std::fs::write(&path, json).is_ok() {
+                                    app.status_msg = "Saved copy".to_string();
+                                    // NOTE: We do NOT update app.current_path or app.is_dirty
+                                    // "Save a copy" saves the state but keeps you editing the ORIGINAL file.
+                                } else {
+                                    app.status_msg = "Failed to save copy".to_string();
+                                }
+                            }
+                        }
                     }
 
                     // Revert

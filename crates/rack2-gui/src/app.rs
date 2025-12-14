@@ -14,6 +14,11 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct AppSettings {
+    recent_files: Vec<PathBuf>,
+}
+
 pub struct RackApp {
     pub engine: Arc<Mutex<Engine>>,
     pub _backend: Option<CpalBackend>,
@@ -34,7 +39,7 @@ pub struct RackApp {
     pub selected_cable: Option<usize>,
     pub port_interaction_active: bool,
     pub cable_hovered: bool,
-    pub recent_files: Vec<String>,
+    pub recent_files: Vec<PathBuf>,
 }
 
 impl RackApp {
@@ -47,32 +52,128 @@ impl RackApp {
         Self::get_user_dir().map(|dir| dir.join("template.rack"))
     }
 
+    fn get_settings_path() -> Option<PathBuf> {
+        Self::get_user_dir().map(|dir| dir.join("settings.json"))
+    }
+
+    fn save_settings(&self) {
+        if let Some(path) = Self::get_settings_path() {
+            if let Some(parent) = path.parent() {
+                if let Err(e) = fs::create_dir_all(parent) {
+                    eprintln!("Failed to create settings directory: {}", e);
+                    return;
+                }
+            }
+
+            let settings = AppSettings { recent_files: self.recent_files.clone() };
+            match serde_json::to_string_pretty(&settings) {
+                Ok(json) => {
+                    if let Err(e) = fs::write(&path, json) {
+                        eprintln!("Failed to write settings to {:?}: {}", path, e);
+                    } else {
+                        println!("Settings saved to {:?}", path);
+                    }
+                }
+                Err(e) => eprintln!("Failed to serialize settings: {}", e),
+            }
+        }
+    }
+
+    fn load_settings() -> AppSettings {
+        if let Some(path) = Self::get_settings_path() {
+            match fs::read_to_string(&path) {
+                Ok(content) => match serde_json::from_str(&content) {
+                    Ok(settings) => {
+                        println!("Settings loaded from {:?}", path);
+                        return settings;
+                    }
+                    Err(e) => eprintln!("Failed to parse settings from {:?}: {}", path, e),
+                },
+                Err(e) => eprintln!("Failed to read settings from {:?}: {}", path, e),
+            }
+        }
+        AppSettings::default()
+    }
+
+    pub fn add_recent_file(&mut self, path: PathBuf) {
+        // Deduplicate: Remove if exists
+        self.recent_files.retain(|p| p != &path);
+        // Insert at top
+        self.recent_files.insert(0, path);
+        // Limit to 10
+        if self.recent_files.len() > 10 {
+            self.recent_files.truncate(10);
+        }
+        self.save_settings();
+    }
+
+    pub fn load_patch(&mut self, path: PathBuf) {
+        let mut engine = self.engine.lock().unwrap();
+        engine.clear();
+
+        if let Ok(content) = fs::read_to_string(&path) {
+            if let Ok(_) = rack2_loader::load_from_json(&content, &mut *engine) {
+                // Unlock engine before modifying self to avoid potential (though unlikely here) deadlocks if callbacks existed
+                drop(engine);
+
+                self.current_path = Some(path.clone());
+                self.is_dirty = false;
+                self.status_msg = "Loaded patch".to_string();
+                self.add_recent_file(path);
+            } else {
+                self.status_msg = "Failed to parse patch".to_string();
+            }
+        } else {
+            self.status_msg = "Failed to read file".to_string();
+        }
+    }
+
     pub fn new(_cc: &eframe::CreationContext) -> Self {
         // Initialize Engine
         let graph = Graph::default();
         let patch = Patch::default();
         let mut engine = Engine::new(graph, patch);
 
-        // Try to load template or fallback to empty/default
-        let mut status_msg = "Running".to_string();
+        // Load settings to get recent files
+        let settings = Self::load_settings();
+        let mut recent_files = settings.recent_files;
 
-        if let Some(template_path) = Self::get_template_path() {
-            if template_path.exists() {
-                if let Ok(content) = fs::read_to_string(&template_path) {
-                    if let Err(e) = rack2_loader::load_from_json(&content, &mut engine) {
-                        eprintln!("Failed to load template: {}", e);
-                        status_msg = format!("Failed to load template: {}", e);
+        // Try to load last used file (first in recent list)
+        // If that fails, try template. If that fails, empty patch.
+        let mut current_path = None;
+        let mut status_msg = "Running".to_string();
+        let mut loaded = false;
+
+        if let Some(last_file) = recent_files.first() {
+            if last_file.exists() {
+                if let Ok(content) = fs::read_to_string(last_file) {
+                    if let Ok(_) = rack2_loader::load_from_json(&content, &mut engine) {
+                        current_path = Some(last_file.clone());
+                        status_msg = "Loaded last used patch".to_string();
+                        loaded = true;
                     } else {
-                        status_msg = "Loaded template".to_string();
+                        eprintln!("Failed to load last used patch: parse error");
                     }
+                } else {
+                    eprintln!("Failed to read last used patch");
                 }
-            } else {
-                // No template, try legacy default for dev or just leave empty
-                // For now, let's leave it empty as per "start with empty patch" instruction if template missing
-                // But for development continuity, let's see if we want to keep the hardcoded test patch?
-                // User said: "if it does not create an empty patch to begin with".
-                // So we stick to empty.
-                status_msg = "New Patch".to_string();
+            }
+        }
+
+        if !loaded {
+            if let Some(template_path) = Self::get_template_path() {
+                if template_path.exists() {
+                    if let Ok(content) = fs::read_to_string(&template_path) {
+                        if let Err(e) = rack2_loader::load_from_json(&content, &mut engine) {
+                            eprintln!("Failed to load template: {}", e);
+                            status_msg = format!("Failed to load template: {}", e);
+                        } else {
+                            status_msg = "Loaded template".to_string();
+                        }
+                    }
+                } else {
+                    status_msg = "New Patch".to_string();
+                }
             }
         }
 
@@ -140,7 +241,7 @@ impl RackApp {
             engine,
             _backend: Some(backend),
             status_msg,
-            current_path: None,
+            current_path,
             is_dirty: false,
             app_name: "Rack 2 Rust".to_string(),
             version: "0.1.0".to_string(),
@@ -156,7 +257,7 @@ impl RackApp {
             selected_cable: None,
             port_interaction_active: false,
             cable_hovered: false,
-            recent_files: Vec::new(),
+            recent_files,
         }
     }
 }

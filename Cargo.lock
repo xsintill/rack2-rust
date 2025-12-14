@@ -2948,6 +2948,7 @@ dependencies = [
  "rack2-loader",
  "rack2-plugin-api",
  "rfd",
+ "serde",
  "serde_json",
 ]
 
