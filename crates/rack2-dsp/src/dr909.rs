@@ -66,9 +66,15 @@ impl Dr909 {
         }
     }
 
-    fn env_ar(dt: f32, t: f32, decay: f32) -> f32 {
-        // Simple AR: instant attack, exponential decay
-        if t < 0.0 { 0.0 } else { (-t / decay.max(1e-4)).exp() }
+    fn env_ar(_dt: f32, t: f32, decay: f32) -> f32 {
+        let env;
+        if t < 0.005 {
+            env = t / 0.005;
+        } else {
+            let t2 = t - 0.005;
+            env = (-t2 / decay).exp();
+        }
+        env
     }
 
     fn white_noise(&mut self) -> f32 {

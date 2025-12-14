@@ -153,7 +153,7 @@ impl RackApp {
 
             // Add extra height from modules in that row
             let mut max_height_in_last_row = 0;
-            for (i, (r, _)) in engine.module_positions.iter().enumerate() {
+            for (_i, (r, _)) in engine.module_positions.iter().enumerate() {
                 if *r == max_row {
                     // We need to look up module height, but currently we assume ~15 rows?
                     // Actually modules don't expose height yet, they are standard Eurorack 3U (128.5mm)
@@ -371,7 +371,7 @@ impl RackApp {
 }
 
 impl eframe::App for RackApp {
-    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Autosave every 15 seconds (approx, using frame count or timer would be better but for now let's do it on dirty actions or periodic check)
         // Since we don't have a timer easily in update loop without storage, let's just save on close.
         // But better: use ctx.input().time to check periodic save.
