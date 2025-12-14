@@ -385,6 +385,12 @@ impl eframe::App for RackApp {
             }
         }
 
+        // Handle global shortcuts
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F11)) {
+            let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
+        }
+
         // Update Title
         let filename = self
             .current_path
