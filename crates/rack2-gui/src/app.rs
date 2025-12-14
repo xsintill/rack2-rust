@@ -40,6 +40,9 @@ pub struct RackApp {
     pub port_interaction_active: bool,
     pub cable_hovered: bool,
     pub recent_files: Vec<PathBuf>,
+    pub help_open: bool,
+    pub help_title: String,
+    pub help_text: String,
 }
 
 impl RackApp {
@@ -50,6 +53,10 @@ impl RackApp {
 
     pub fn get_template_path() -> Option<PathBuf> {
         Self::get_user_dir().map(|dir| dir.join("template.rack"))
+    }
+
+    pub fn get_autosave_path() -> Option<PathBuf> {
+        Self::get_user_dir().map(|dir| dir.join("autosave.rack"))
     }
 
     fn get_settings_path() -> Option<PathBuf> {
@@ -179,6 +186,16 @@ impl RackApp {
         }
     }
 
+    pub fn save_autosave(&self) {
+        if let Some(path) = Self::get_autosave_path() {
+            let engine = self.engine.lock().unwrap();
+            let patch = engine.to_patch();
+            if let Ok(json) = serde_json::to_string_pretty(&patch) {
+                let _ = fs::write(path, json);
+            }
+        }
+    }
+
     pub fn new(_cc: &eframe::CreationContext) -> Self {
         // Initialize Engine
         let graph = Graph::default();
@@ -187,30 +204,67 @@ impl RackApp {
 
         // Load settings to get recent files
         let settings = Self::load_settings();
-        let mut recent_files = settings.recent_files;
+        let recent_files = settings.recent_files;
 
-        // Try to load last used file (first in recent list)
-        // If that fails, try template. If that fails, empty patch.
+        // Try to load autosave first
         let mut current_path = None;
         let mut status_msg = "Running".to_string();
         let mut loaded = false;
+        let mut is_dirty = false;
 
-        if let Some(last_file) = recent_files.first() {
-            if last_file.exists() {
-                if let Ok(content) = fs::read_to_string(last_file) {
+        if let Some(autosave_path) = Self::get_autosave_path() {
+            if autosave_path.exists() {
+                if let Ok(content) = fs::read_to_string(&autosave_path) {
                     if let Ok(_) = rack2_loader::load_from_json(&content, &mut engine) {
-                        current_path = Some(last_file.clone());
-                        status_msg = "Loaded last used patch".to_string();
+                        // We loaded autosave. Now we need to determine if it corresponds to a file
+                        // or if it was an unsaved "Untitled" patch.
+                        // VCV Rack logic: If we load autosave, we are "dirty" unless we can verify it matches the file on disk exactly.
+                        // But simpler: Just mark as dirty (unsaved state restored).
+                        // Wait, if we closed cleanly, maybe we aren't dirty?
+                        // User requirement: "'saves' it in an unsaved state and opens it as unsaved"
+                        // So we should set is_dirty = true.
+                        // But what is current_path?
+                        // If we want to restore the *previous session's file association*, we need to store that in settings or the autosave itself.
+                        // Currently our patch format doesn't store "original file path".
+                        // VCV Rack stores `patchPath` in `settings.json`.
+                        // Let's check if we have a file in recent_files (the last one used).
+                        // If we assume the autosave corresponds to the last opened file...
+                        // Let's check if the autosave content is identical to the last opened file.
+                        // If it is, then clean state. If different, dirty state.
+
+                        // For now, let's implement the "load autosave" part.
+                        // And we need to know what file we *were* working on.
+                        // Let's look at recent_files[0].
+
+                        if let Some(last_file) = recent_files.first() {
+                            current_path = Some(last_file.clone());
+                            // Check if autosave matches file on disk
+                            if let Ok(file_content) = fs::read_to_string(last_file) {
+                                if content != file_content {
+                                    is_dirty = true;
+                                    status_msg = "Restored unsaved changes".to_string();
+                                } else {
+                                    is_dirty = false;
+                                    status_msg = "Restored session".to_string();
+                                }
+                            } else {
+                                // File might be gone, so treat as unsaved work
+                                is_dirty = true;
+                                status_msg = "Restored session (file missing)".to_string();
+                            }
+                        } else {
+                            // No recent file, so it was an Untitled patch
+                            current_path = None;
+                            is_dirty = true; // It's an unsaved Untitled patch
+                            status_msg = "Restored untitled session".to_string();
+                        }
                         loaded = true;
-                    } else {
-                        eprintln!("Failed to load last used patch: parse error");
                     }
-                } else {
-                    eprintln!("Failed to read last used patch");
                 }
             }
         }
 
+        // Fallback: If no autosave (first run or deleted), try template
         if !loaded {
             if let Some(template_path) = Self::get_template_path() {
                 if template_path.exists() {
@@ -293,7 +347,7 @@ impl RackApp {
             _backend: Some(backend),
             status_msg,
             current_path,
-            is_dirty: false,
+            is_dirty,
             app_name: "Rack 2 Rust".to_string(),
             version: "0.1.0".to_string(),
             _midi_in: midi_in_conn,
@@ -309,12 +363,28 @@ impl RackApp {
             port_interaction_active: false,
             cable_hovered: false,
             recent_files,
+            help_open: false,
+            help_title: String::new(),
+            help_text: String::new(),
         }
     }
 }
 
 impl eframe::App for RackApp {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        // Autosave every 15 seconds (approx, using frame count or timer would be better but for now let's do it on dirty actions or periodic check)
+        // Since we don't have a timer easily in update loop without storage, let's just save on close.
+        // But better: use ctx.input().time to check periodic save.
+
+        let now = ctx.input(|i| i.time);
+        static mut LAST_AUTOSAVE: f64 = 0.0;
+        unsafe {
+            if now - LAST_AUTOSAVE > 15.0 {
+                self.save_autosave();
+                LAST_AUTOSAVE = now;
+            }
+        }
+
         // Update Title
         let filename = self
             .current_path
@@ -349,6 +419,21 @@ impl eframe::App for RackApp {
                 ui.label(format!("MIDI: {}", self.midi_port_name));
             });
         });
+
+        // 4. Render Help Window
+        if self.help_open {
+            let mut open = self.help_open;
+            egui::Window::new(&self.help_title)
+                .open(&mut open)
+                .resizable(true)
+                .default_size([600.0, 400.0])
+                .show(ctx, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        ui.label(&self.help_text);
+                    });
+                });
+            self.help_open = open;
+        }
 
         // 3. Render Development Toolbar (Below Menu) - REMOVED per user request for clean UI
         if self.error_open {

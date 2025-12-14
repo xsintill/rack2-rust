@@ -235,6 +235,8 @@ pub fn show_menu_bar(ctx: &egui::Context, app: &mut RackApp) {
                         ))
                         .clicked()
                     {
+                        // Save autosave before quit
+                        app.save_autosave();
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 });
@@ -821,7 +823,40 @@ pub fn show_menu_bar(ctx: &egui::Context, app: &mut RackApp) {
                         )
                         .clicked()
                     {
-                        println!("User manual clicked");
+                        app.help_title = "User Manual - File Menu".to_string();
+                        app.help_text = r#"File Menu Documentation
+
+New (Ctrl+N)
+Clears the current rack and loads the default template patch. If no template exists, it starts with an empty rack.
+
+Open (Ctrl+O)
+Opens a file dialog to load an existing patch (.rack or .json). This replaces the current rack content.
+
+Open Recent
+Displays a list of recently opened or saved files. Click a file name to load it immediately.
+
+Save (Ctrl+S)
+Saves the current patch to disk. If the patch has not been saved before (Untitled), it triggers "Save As".
+
+Save As (Ctrl+Shift+S)
+Saves the current patch to a new file location and switches the active session to that new file.
+
+Save a copy
+Saves a snapshot of the current patch to a new file, but keeps you working on the original file. Useful for creating backups without interrupting your workflow.
+
+Revert (Ctrl+Shift+O)
+Reloads the current patch from the last saved version on disk, discarding any unsaved changes made since the last save.
+
+Overwrite Template
+Saves the current rack state as the default template. This template will be loaded automatically whenever you click "New".
+
+Import Selection
+Loads another patch file and merges its modules and cables into your current rack. Imported modules are placed below existing ones to avoid overlap.
+
+Quit (Ctrl+Q)
+Saves the current session state (autosave) and closes the application. Your session will be restored exactly as you left it when you next open the app.
+"#.to_string();
+                        app.help_open = true;
                         ui.close_menu();
                     }
 
