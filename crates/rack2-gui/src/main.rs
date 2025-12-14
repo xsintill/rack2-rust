@@ -36,6 +36,7 @@ struct RackApp {
     hovered_port: Option<(usize, bool, usize)>,
     selected_cable: Option<usize>,
     port_interaction_active: bool,
+    cable_hovered: bool,
 }
 
 const HP_WIDTH: f32 = 15.0;
@@ -135,6 +136,7 @@ impl RackApp {
             hovered_port: None,
             selected_cable: None,
             port_interaction_active: false,
+            cable_hovered: false,
         }
     }
 }
@@ -253,9 +255,13 @@ impl eframe::App for RackApp {
             self.hovered_port = None;
             self.port_interaction_active = false;
 
-            egui::ScrollArea::both().enable_scrolling(!ui.input(|i| i.modifiers.ctrl)).show(
-                ui,
-                |ui| {
+            egui::ScrollArea::both()
+                .enable_scrolling(
+                    !ui.input(|i| i.modifiers.ctrl)
+                        && self.drag_state.is_none()
+                        && !self.cable_hovered,
+                )
+                .show(ui, |ui| {
                     // Apply zoom to style for this scope
                     ui.style_mut().spacing.item_spacing *= zoom;
                     ui.style_mut().spacing.button_padding *= zoom;
@@ -929,94 +935,48 @@ impl eframe::App for RackApp {
                         }
                     }
 
-                    // Apply deferred cable actions
-                    let mut removals: Vec<usize> = cable_actions
-                        .iter()
-                        .filter_map(|a| match a {
-                            CableAction::Remove(idx) => Some(*idx),
-                            _ => None,
-                        })
-                        .collect();
-                    removals.sort_by(|a, b| b.cmp(a));
-                    removals.dedup();
-                    for idx in removals {
-                        engine.remove_cable(idx);
-                    }
-                    for action in &cable_actions {
-                        if let CableAction::Add(fm, fp, tm, tp) = action {
-                            engine.add_cable(*fm, *fp, *tm, *tp);
-                        }
-                    }
+                    // Pass 3: Draw Cables
+                    self.cable_hovered = false;
+                    let mut closest_cable_idx = None;
+                    let mut min_dist = 20.0; // Hit threshold
+                    let pointer_pos = ui.input(|i| i.pointer.hover_pos());
 
-                    // Determine hover highlight target (top-most)
-                    let mut hover_highlight_idx: Option<usize> = None;
-                    if let Some((midx, is_input, port)) = self.hovered_port {
-                        for (idx, c) in cables_snapshot.iter().enumerate() {
-                            let matches = if is_input {
-                                c.to_module as usize == midx && c.to_port as usize == port
-                            } else {
-                                c.from_module as usize == midx && c.from_port as usize == port
-                            };
-                            if matches {
-                                hover_highlight_idx = Some(idx);
-                            }
-                        }
-                    }
-
-                    // Pass 3: Draw Cables and enable drag by clicking path
-                    let mut skip_orig: Option<Cable> = None;
-                    if let Some(drag) = &self.drag_state {
-                        if let Some(orig) = &drag.original_cable {
-                            skip_orig = Some(orig.clone());
-                        }
-                    }
-
-                    // Calculate cable drag interactions manually to avoid bounding box overlap issues
-                    let mut closest_cable_idx: Option<usize> = None;
-                    let mut min_dist = 20.0 * zoom; // Interaction threshold
-
-                    // Only check for interaction if not already dragging and not interacting with a port
-                    if self.drag_state.is_none() && !self.port_interaction_active {
-                        if let Some(ptr) = ui.input(|i| i.pointer.hover_pos()) {
-                            for (idx, c) in cables_snapshot.iter().enumerate() {
-                                if let Some(orig) = &skip_orig {
-                                    if orig.from_module == c.from_module
-                                        && orig.from_port == c.from_port
-                                        && orig.to_module == c.to_module
-                                        && orig.to_port == c.to_port
-                                    {
-                                        continue;
-                                    }
-                                }
-
+                    // First pass: Find closest cable to mouse
+                    if let Some(mouse_pos) = pointer_pos {
+                        if self.drag_state.is_none()
+                            && self.module_drag.is_none()
+                            && !self.port_interaction_active
+                        {
+                            for (i, cable) in cables_snapshot.iter().enumerate() {
                                 let from_pos = port_locations.get(&(
-                                    c.from_module as usize,
+                                    cable.from_module as usize,
                                     false,
-                                    c.from_port as usize,
+                                    cable.from_port as usize,
                                 ));
                                 let to_pos = port_locations.get(&(
-                                    c.to_module as usize,
+                                    cable.to_module as usize,
                                     true,
-                                    c.to_port as usize,
+                                    cable.to_port as usize,
                                 ));
 
-                                if let (Some(from), Some(to)) = (from_pos, to_pos) {
-                                    let control1 = *from + egui::vec2(0.0, 50.0 * zoom);
-                                    let control2 = *to + egui::vec2(0.0, -50.0 * zoom);
+                                if let (Some(start), Some(end)) = (from_pos, to_pos) {
+                                    let c1 = *start + egui::vec2(0.0, 50.0 * zoom);
+                                    let c2 = *end + egui::vec2(0.0, -50.0 * zoom);
+
+                                    // Create bezier for hit testing
                                     let bezier = egui::epaint::CubicBezierShape::from_points_stroke(
-                                        [*from, control1, control2, *to],
+                                        [*start, c1, c2, *end],
                                         false,
                                         Color32::TRANSPARENT,
                                         Stroke::default(),
                                     );
 
-                                    // Flatten and check distance
-                                    let points: Vec<Pos2> = bezier.flatten(Some(1.0));
-                                    for p in points {
-                                        let d = p.distance(ptr);
+                                    // Precise hit test using flattened points
+                                    for p in bezier.flatten(Some(1.0)) {
+                                        let d = p.distance(mouse_pos);
                                         if d < min_dist {
                                             min_dist = d;
-                                            closest_cable_idx = Some(idx);
+                                            closest_cable_idx = Some(i);
                                         }
                                     }
                                 }
@@ -1024,81 +984,88 @@ impl eframe::App for RackApp {
                         }
                     }
 
-                    if let Some(idx) = closest_cable_idx {
-                        hover_highlight_idx = Some(idx);
-
-                        // Handle Click to Drag
-                        if ui.input(|i| i.pointer.primary_pressed()) {
-                            let c = &cables_snapshot[idx];
-                            cable_actions.push(CableAction::Remove(idx));
-
-                            let from_pos = port_locations
-                                .get(&(c.from_module as usize, false, c.from_port as usize))
-                                .unwrap();
-                            let to_pos = port_locations
-                                .get(&(c.to_module as usize, true, c.to_port as usize))
-                                .unwrap();
-
-                            if let Some(ptr) = ui.input(|i| i.pointer.hover_pos()) {
-                                let midx = (from_pos.x + to_pos.x) * 0.5;
-                                let from_side = ptr.x <= midx;
-
-                                if from_side {
-                                    self.drag_state = Some(DragState {
-                                        from_module: c.to_module as usize,
-                                        from_port: c.to_port as usize,
-                                        from_is_input: true,
-                                        original_cable: Some(c.clone()),
-                                    });
-                                } else {
-                                    self.drag_state = Some(DragState {
-                                        from_module: c.from_module as usize,
-                                        from_port: c.from_port as usize,
-                                        from_is_input: false,
-                                        original_cable: Some(c.clone()),
-                                    });
-                                }
-                            }
-                        }
-                    }
-
-                    for (idx, c) in cables_snapshot.iter().enumerate() {
+                    // Second pass: Draw cables
+                    for (i, cable) in cables_snapshot.iter().enumerate() {
                         let from_pos = port_locations.get(&(
-                            c.from_module as usize,
+                            cable.from_module as usize,
                             false,
-                            c.from_port as usize,
+                            cable.from_port as usize,
                         ));
-                        let to_pos =
-                            port_locations.get(&(c.to_module as usize, true, c.to_port as usize));
+                        let to_pos = port_locations.get(&(
+                            cable.to_module as usize,
+                            true,
+                            cable.to_port as usize,
+                        ));
 
-                        if let (Some(from), Some(to)) = (from_pos, to_pos) {
-                            if let Some(orig) = &skip_orig {
-                                if orig.from_module == c.from_module
-                                    && orig.from_port == c.from_port
-                                    && orig.to_module == c.to_module
-                                    && orig.to_port == c.to_port
-                                {
-                                    // Skip drawing original cable while dragging it
-                                    continue;
-                                }
+                        if let (Some(start), Some(end)) = (from_pos, to_pos) {
+                            let is_selected = self.selected_cable == Some(i);
+                            let is_hovered = closest_cable_idx == Some(i);
+
+                            if is_hovered {
+                                self.cable_hovered = true;
                             }
 
-                            let mut color = Color32::from_rgb(200, 200, 255);
-                            let mut width = 3.0 * zoom;
-                            if Some(idx) == hover_highlight_idx || Some(idx) == self.selected_cable
-                            {
-                                color = Color32::YELLOW;
-                                width = 5.0 * zoom;
-                            }
-                            let control1 = *from + egui::vec2(0.0, 50.0 * zoom);
-                            let control2 = *to + egui::vec2(0.0, -50.0 * zoom);
+                            let color = if is_selected || is_hovered {
+                                Color32::YELLOW
+                            } else {
+                                Color32::from_rgb(100, 200, 100) // Greenish
+                            };
+
+                            let width =
+                                if is_selected || is_hovered { 4.0 * zoom } else { 2.0 * zoom };
+
+                            let c1 = *start + egui::vec2(0.0, 50.0 * zoom);
+                            let c2 = *end + egui::vec2(0.0, -50.0 * zoom);
+
                             let bezier = egui::epaint::CubicBezierShape::from_points_stroke(
-                                [*from, control1, control2, *to],
+                                [*start, c1, c2, *end],
                                 false,
                                 Color32::TRANSPARENT,
                                 Stroke::new(width, color),
                             );
                             ui.painter().add(bezier);
+
+                            // Handle interactions if hovered
+                            if is_hovered && ui.input(|inp| inp.pointer.primary_clicked()) {
+                                self.selected_cable = Some(i);
+                            }
+
+                            // Handle dragging selected/hovered cable (disconnecting)
+                            if is_hovered
+                                && ui.input(|inp| inp.pointer.primary_down())
+                                && !self.port_interaction_active
+                            {
+                                // Check if we started a drag (delta movement)
+                                if ui.input(|inp| inp.pointer.delta().length() > 0.0) {
+                                    if let Some(ptr) = pointer_pos {
+                                        let dist_to_start = start.distance(ptr);
+                                        let dist_to_end = end.distance(ptr);
+
+                                        if dist_to_end < dist_to_start {
+                                            // Closer to input (end): Disconnect Input
+                                            cable_actions.push(CableAction::Remove(i));
+                                            self.drag_state = Some(DragState {
+                                                from_module: cable.from_module as usize,
+                                                from_port: cable.from_port as usize,
+                                                from_is_input: false,
+                                                original_cable: Some(cable.clone()),
+                                            });
+                                        } else {
+                                            // Closer to output (start): Disconnect Output
+                                            cable_actions.push(CableAction::Remove(i));
+                                            self.drag_state = Some(DragState {
+                                                from_module: cable.to_module as usize,
+                                                from_port: cable.to_port as usize,
+                                                from_is_input: true,
+                                                original_cable: Some(cable.clone()),
+                                            });
+                                        }
+                                        self.selected_cable = None; // Deselect after picking up
+                                                                    // Mark that we successfully picked up a cable to prevent other interactions this frame
+                                        self.port_interaction_active = true;
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -1150,8 +1117,26 @@ impl eframe::App for RackApp {
                             self.drag_success = false;
                         }
                     }
-                },
-            );
+
+                    // Apply deferred cable actions (MOVED to end of frame to ensure actions from Pass 3 are caught)
+                    let mut removals: Vec<usize> = cable_actions
+                        .iter()
+                        .filter_map(|a| match a {
+                            CableAction::Remove(idx) => Some(*idx),
+                            _ => None,
+                        })
+                        .collect();
+                    removals.sort_by(|a, b| b.cmp(a));
+                    removals.dedup();
+                    for idx in removals {
+                        engine.remove_cable(idx);
+                    }
+                    for action in &cable_actions {
+                        if let CableAction::Add(fm, fp, tm, tp) = action {
+                            engine.add_cable(*fm, *fp, *tm, *tp);
+                        }
+                    }
+                });
         });
 
         // Request repaint to keep UI responsive
