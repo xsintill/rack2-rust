@@ -1,5 +1,6 @@
 mod app;
 mod constants;
+mod menu;
 mod module_renderer;
 mod types;
 

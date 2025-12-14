@@ -1,4 +1,5 @@
 use crate::constants::{HP_WIDTH, ROW_HEIGHT};
+use crate::menu::show_menu_bar;
 use crate::module_renderer::draw_module;
 use crate::types::{CableAction, DragState, ModuleDragState, RenderContext};
 use eframe::egui::{self, Color32, Key, Pos2, Stroke};
@@ -12,22 +13,23 @@ use std::fs;
 use std::sync::{Arc, Mutex};
 
 pub struct RackApp {
-    engine: Arc<Mutex<Engine>>,
-    _backend: Option<CpalBackend>,
-    status_msg: String,
-    json_path: String,
-    _midi_in: Option<MidiInputConnection<()>>,
-    midi_port_name: String,
-    drag_state: Option<DragState>,
-    module_drag: Option<ModuleDragState>,
-    zoom: f32,
-    error_message: Option<String>,
-    error_open: bool,
-    drag_success: bool,
-    hovered_port: Option<(usize, bool, usize)>,
-    selected_cable: Option<usize>,
-    port_interaction_active: bool,
-    cable_hovered: bool,
+    pub engine: Arc<Mutex<Engine>>,
+    pub _backend: Option<CpalBackend>,
+    pub status_msg: String,
+    pub json_path: String,
+    pub _midi_in: Option<MidiInputConnection<()>>,
+    pub midi_port_name: String,
+    pub drag_state: Option<DragState>,
+    pub module_drag: Option<ModuleDragState>,
+    pub zoom: f32,
+    pub error_message: Option<String>,
+    pub error_open: bool,
+    pub drag_success: bool,
+    pub hovered_port: Option<(usize, bool, usize)>,
+    pub selected_cable: Option<usize>,
+    pub port_interaction_active: bool,
+    pub cable_hovered: bool,
+    pub recent_files: Vec<String>,
 }
 
 impl RackApp {
@@ -125,6 +127,10 @@ impl RackApp {
             selected_cable: None,
             port_interaction_active: false,
             cable_hovered: false,
+            recent_files: vec![
+                "test_patch_vca_lfo.json".to_string(),
+                "test_patch_vcf_adsr.json".to_string(),
+            ],
         }
     }
 }
@@ -142,7 +148,20 @@ impl eframe::App for RackApp {
         let hp_width = HP_WIDTH * zoom;
         let row_height = ROW_HEIGHT * zoom;
 
-        egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
+        // 1. Render Menu Bar
+        show_menu_bar(ctx, self);
+
+        // 2. Render Status Bar (Bottom)
+        egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(format!("Status: {}", self.status_msg));
+                ui.separator();
+                ui.label(format!("MIDI: {}", self.midi_port_name));
+            });
+        });
+
+        // 3. Render Development Toolbar (Below Menu)
+        egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
             if self.error_open {
                 let mut open = self.error_open;
                 egui::Window::new("Error")
@@ -159,11 +178,6 @@ impl eframe::App for RackApp {
                     });
                 self.error_open = open;
             }
-            ui.heading("Rack 2 Rust");
-            ui.label(format!("Status: {}", self.status_msg));
-            ui.label(format!("MIDI: {}", self.midi_port_name));
-
-            ui.separator();
 
             // Lock engine to read state/modules
             // Note: This locks the audio thread briefly.
