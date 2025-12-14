@@ -228,6 +228,7 @@ impl eframe::App for RackApp {
                         && self.drag_state.is_none()
                         && !self.cable_hovered,
                 )
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                 .show(ui, |ui| {
                     // Apply zoom to style for this scope
                     ui.style_mut().spacing.item_spacing *= zoom;
