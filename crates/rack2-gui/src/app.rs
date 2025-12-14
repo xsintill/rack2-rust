@@ -1,0 +1,704 @@
+use crate::constants::{HP_WIDTH, ROW_HEIGHT};
+use crate::module_renderer::draw_module;
+use crate::types::{CableAction, DragState, ModuleDragState, RenderContext};
+use eframe::egui::{self, Color32, Key, Pos2, Stroke};
+use midir::{Ignore, MidiInput, MidiInputConnection};
+use rack2_audio::{realtime::CpalBackend, AudioBackend};
+use rack2_core::{graph::Graph, patch::Patch};
+use rack2_dsp::midi::{MidiMessage, MIDI_BUS};
+use rack2_engine::Engine;
+use std::collections::HashMap;
+use std::fs;
+use std::sync::{Arc, Mutex};
+
+pub struct RackApp {
+    engine: Arc<Mutex<Engine>>,
+    _backend: Option<CpalBackend>,
+    status_msg: String,
+    json_path: String,
+    _midi_in: Option<MidiInputConnection<()>>,
+    midi_port_name: String,
+    drag_state: Option<DragState>,
+    module_drag: Option<ModuleDragState>,
+    zoom: f32,
+    error_message: Option<String>,
+    error_open: bool,
+    drag_success: bool,
+    hovered_port: Option<(usize, bool, usize)>,
+    selected_cable: Option<usize>,
+    port_interaction_active: bool,
+    cable_hovered: bool,
+}
+
+impl RackApp {
+    pub fn new(_cc: &eframe::CreationContext) -> Self {
+        // Initialize Engine
+        let graph = Graph::default();
+        let patch = Patch::default();
+        let mut engine = Engine::new(graph, patch);
+
+        // Try to load default patch or from arg
+        let json_path = "test_patch_vca_lfo.json".to_string();
+        if let Ok(content) = fs::read_to_string(&json_path) {
+            if let Err(e) = rack2_loader::load_from_json(&content, &mut engine) {
+                eprintln!("Failed to load default patch: {}", e);
+            }
+        } else {
+            // Fallback
+            let _ = rack2_loader::load_default_patch(&mut engine);
+        }
+
+        let engine = Arc::new(Mutex::new(engine));
+        let mut backend = CpalBackend::new(engine.clone());
+
+        match backend.start() {
+            Ok(_) => println!("Audio started"),
+            Err(e) => eprintln!("Audio error: {}", e),
+        }
+
+        // Initialize MIDI
+        let mut midi_in_conn = None;
+        let mut midi_port_name;
+
+        match MidiInput::new("Rack2Rust Midi Input") {
+            Ok(mut midi_in) => {
+                midi_in.ignore(Ignore::None);
+                let ports = midi_in.ports();
+                if let Some(port) = ports.first() {
+                    let name = midi_in.port_name(port).unwrap_or("Unknown".to_string());
+                    midi_port_name = format!("Connected: {}", name);
+
+                    let conn = midi_in.connect(
+                        port,
+                        "rack2-rust-in",
+                        move |_stamp, message, _| {
+                            if message.len() >= 3 {
+                                let status = message[0] & 0xF0;
+                                let data1 = message[1];
+                                let data2 = message[2];
+
+                                let msg = match status {
+                                    0x90 => {
+                                        Some(MidiMessage::NoteOn { note: data1, velocity: data2 })
+                                    }
+                                    0x80 => Some(MidiMessage::NoteOff { note: data1 }),
+                                    0xB0 => Some(MidiMessage::Cc { cc: data1, value: data2 }),
+                                    _ => None,
+                                };
+
+                                if let Some(m) = msg {
+                                    let _ = MIDI_BUS.0.send(m);
+                                }
+                            }
+                        },
+                        (),
+                    );
+
+                    if let Ok(c) = conn {
+                        midi_in_conn = Some(c);
+                    } else {
+                        midi_port_name = format!("Failed to connect to {}", name);
+                    }
+                } else {
+                    midi_port_name = "No MIDI ports found".to_string();
+                }
+            }
+            Err(e) => {
+                midi_port_name = format!("MIDI Init Error: {}", e);
+            }
+        }
+
+        Self {
+            engine,
+            _backend: Some(backend),
+            status_msg: "Running".to_string(),
+            json_path,
+            _midi_in: midi_in_conn,
+            midi_port_name,
+            drag_state: None,
+            module_drag: None,
+            zoom: 1.0,
+            error_message: None,
+            error_open: false,
+            drag_success: false,
+            hovered_port: None,
+            selected_cable: None,
+            port_interaction_active: false,
+            cable_hovered: false,
+        }
+    }
+}
+
+impl eframe::App for RackApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Handle Zoom
+        let zoom_delta = ctx.input(|i| i.zoom_delta());
+        if zoom_delta != 1.0 {
+            self.zoom = (self.zoom * zoom_delta).clamp(0.25, 4.0);
+        }
+
+        // Apply Zoom locally to Rack, not globally
+        let zoom = self.zoom;
+        let hp_width = HP_WIDTH * zoom;
+        let row_height = ROW_HEIGHT * zoom;
+
+        egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
+            if self.error_open {
+                let mut open = self.error_open;
+                egui::Window::new("Error")
+                    .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 10.0))
+                    .open(&mut open)
+                    .show(ctx, |ui| {
+                        if let Some(msg) = &self.error_message {
+                            ui.label(egui::RichText::new(msg).color(Color32::RED));
+                        }
+                        if ui.button("OK").clicked() {
+                            self.error_open = false;
+                            self.error_message = None;
+                        }
+                    });
+                self.error_open = open;
+            }
+            ui.heading("Rack 2 Rust");
+            ui.label(format!("Status: {}", self.status_msg));
+            ui.label(format!("MIDI: {}", self.midi_port_name));
+
+            ui.separator();
+
+            // Lock engine to read state/modules
+            // Note: This locks the audio thread briefly.
+            let mut engine = self.engine.lock().unwrap();
+
+            ui.horizontal(|ui| {
+                let old_json_path = self.json_path.clone();
+                if ui.button("Reload Patch").clicked() {
+                    engine.clear();
+                    if let Ok(content) = fs::read_to_string(&self.json_path) {
+                        if let Err(e) = rack2_loader::load_from_json(&content, &mut *engine) {
+                            self.status_msg = format!("Failed to reload: {}", e);
+                            self.error_message = Some(format!("Failed to reload: {}", e));
+                            self.error_open = true;
+                        } else {
+                            self.status_msg = "Reloaded successfully".to_string();
+                        }
+                    } else {
+                        self.status_msg = "Failed to read patch file".to_string();
+                        self.error_message = Some("Failed to read patch file".to_string());
+                        self.error_open = true;
+                    }
+                }
+
+                egui::ComboBox::from_label("Select Patch").selected_text(&self.json_path).show_ui(
+                    ui,
+                    |ui| {
+                        ui.selectable_value(
+                            &mut self.json_path,
+                            "test_patch_vca_lfo.json".to_string(),
+                            "VCA LFO (Sequencer)",
+                        );
+                        ui.selectable_value(
+                            &mut self.json_path,
+                            "test_patch_vcf_adsr.json".to_string(),
+                            "VCF ADSR",
+                        );
+                        ui.selectable_value(
+                            &mut self.json_path,
+                            "test_patch_midi.json".to_string(),
+                            "MIDI Input",
+                        );
+                        ui.selectable_value(
+                            &mut self.json_path,
+                            "test_patch_distortion.json".to_string(),
+                            "Distortion",
+                        );
+                        ui.selectable_value(
+                            &mut self.json_path,
+                            "test_patch_dr909.json".to_string(),
+                            "DR909",
+                        );
+                    },
+                );
+
+                if self.json_path != old_json_path {
+                    engine.clear();
+                    if let Ok(content) = fs::read_to_string(&self.json_path) {
+                        if let Err(e) = rack2_loader::load_from_json(&content, &mut *engine) {
+                            self.status_msg = format!("Failed to load: {}", e);
+                            self.error_message = Some(format!("Failed to load: {}", e));
+                            self.error_open = true;
+                        } else {
+                            self.status_msg = format!("Loaded {}", self.json_path);
+                        }
+                    } else {
+                        self.status_msg = format!("Failed to read {}", self.json_path);
+                        self.error_message = Some(format!("Failed to read {}", self.json_path));
+                        self.error_open = true;
+                    }
+                }
+            });
+        });
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let mut engine = self.engine.lock().unwrap(); // Lock again for CentralPanel
+            self.hovered_port = None;
+            self.port_interaction_active = false;
+
+            egui::ScrollArea::both()
+                .enable_scrolling(
+                    !ui.input(|i| i.modifiers.ctrl)
+                        && self.drag_state.is_none()
+                        && !self.cable_hovered,
+                )
+                .show(ui, |ui| {
+                    // Apply zoom to style for this scope
+                    ui.style_mut().spacing.item_spacing *= zoom;
+                    ui.style_mut().spacing.button_padding *= zoom;
+                    ui.style_mut().spacing.indent *= zoom;
+                    ui.style_mut().spacing.interact_size *= zoom;
+                    ui.style_mut().spacing.slider_width *= zoom;
+
+                    // Scale all text styles
+                    for (_style, font_id) in ui.style_mut().text_styles.iter_mut() {
+                        font_id.size *= zoom;
+                    }
+
+                    let start_pos = ui.cursor().min;
+                    let mut port_locations: HashMap<(usize, bool, usize), Pos2> = HashMap::new();
+
+                    // Snapshot cables to avoid borrowing engine inside the loop
+                    let cables_snapshot = engine.cables().to_vec();
+                    let mut visual_positions = engine.module_positions.clone();
+
+                    let mut cable_actions = Vec::new();
+
+                    // Handle ESC to cancel module drag
+                    if self.module_drag.is_some() && ui.input(|i| i.key_pressed(Key::Escape)) {
+                        self.module_drag = None;
+                    }
+
+                    // Logic to resolve drag collisions and calculate valid drop spot
+                    let mut drop_spot = None; // (row, hp)
+
+                    if let Some(d_idx) = self.module_drag.as_ref().map(|d| d.index) {
+                        if let Some(drag) = &self.module_drag {
+                            let mouse_pos =
+                                ui.input(|i| i.pointer.hover_pos()).unwrap_or(start_pos);
+                            let new_pos = mouse_pos + drag.offset;
+                            let rel_pos = new_pos - start_pos;
+                            let snap_hp = (rel_pos.x / hp_width).round().max(0.0) as usize;
+                            let snap_row = (rel_pos.y / row_height).round().max(0.0) as usize;
+
+                            let drag_w = engine.modules()[d_idx].hp();
+
+                            // 1. Collect modules in the target row (excluding dragged)
+                            let mut row_modules: Vec<(usize, usize, usize)> = visual_positions
+                                .iter()
+                                .enumerate()
+                                .filter(|(i, (r, _))| *i != d_idx && *r == snap_row)
+                                .map(|(i, (_, p))| (i, *p, engine.modules()[i].hp()))
+                                .collect();
+
+                            // Sort by HP position
+                            row_modules.sort_by_key(|k| k.1);
+
+                            // 2. Determine Insertion Point (Push Start) based on Midpoint
+                            let mut push_start_idx = row_modules.len();
+                            for (idx, (_mod_idx, hp, w)) in row_modules.iter().enumerate() {
+                                let center_hp = *hp as f32 + *w as f32 / 2.0;
+                                if (snap_hp as f32) < center_hp {
+                                    push_start_idx = idx;
+                                    break;
+                                }
+                            }
+
+                            // 3. Constrain Drop HP (Prevent overlap with left neighbor)
+                            let mut valid_hp = snap_hp;
+                            if push_start_idx > 0 {
+                                let (_, prev_hp, prev_w) = row_modules[push_start_idx - 1];
+                                if valid_hp < prev_hp + prev_w {
+                                    valid_hp = prev_hp + prev_w;
+                                }
+                            }
+
+                            drop_spot = Some((snap_row, valid_hp));
+
+                            // 4. Apply Push to visual_positions
+                            let mut current_frontier = valid_hp + drag_w;
+                            for i in push_start_idx..row_modules.len() {
+                                let (mod_idx, hp, w) = row_modules[i];
+                                if hp < current_frontier {
+                                    visual_positions[mod_idx] = (snap_row, current_frontier);
+                                    current_frontier += w;
+                                } else {
+                                    // No more collisions, but we must update current_frontier for checking next
+                                    current_frontier = hp + w;
+                                }
+                            }
+                        }
+                    }
+
+                    // Calculate content size based on VISUAL positions
+                    let mut max_hp = 0;
+                    let mut max_row = 0;
+                    for (i, (row, hp)) in visual_positions.iter().enumerate() {
+                        if i < engine.modules().len() {
+                            let w = engine.modules()[i].hp();
+                            if *row > max_row {
+                                max_row = *row;
+                            }
+                            if hp + w > max_hp {
+                                max_hp = hp + w;
+                            }
+                        }
+                    }
+                    // Ensure drop spot is covered
+                    if let Some((r, h)) = drop_spot {
+                        if let Some(d_idx) = self.module_drag.as_ref().map(|d| d.index) {
+                            let w = engine.modules()[d_idx].hp();
+                            if r > max_row {
+                                max_row = r;
+                            }
+                            if h + w > max_hp {
+                                max_hp = h + w;
+                            }
+                        }
+                    }
+
+                    let content_width = (max_hp as f32 * hp_width).max(800.0) + 100.0;
+                    let content_height = ((max_row + 1) as f32 * row_height).max(600.0) + 200.0;
+
+                    ui.allocate_rect(
+                        egui::Rect::from_min_size(
+                            start_pos,
+                            egui::vec2(content_width, content_height),
+                        ),
+                        egui::Sense::hover(),
+                    );
+
+                    let dragged_idx = self.module_drag.as_ref().map(|d| d.index);
+
+                    // Pass 1: Render Non-Dragged Modules using VISUAL POSITIONS
+                    for (i, module) in engine.modules_mut().iter_mut().enumerate() {
+                        if Some(i) == dragged_idx {
+                            continue;
+                        }
+
+                        if let Some(&(row, hp)) = visual_positions.get(i) {
+                            let pos = start_pos
+                                + egui::vec2(hp as f32 * hp_width, row as f32 * row_height);
+                            let width = module.hp() as f32 * hp_width;
+                            let rect = egui::Rect::from_min_size(
+                                pos,
+                                egui::vec2(width, row_height - 10.0),
+                            );
+
+                            let mut render_ctx = RenderContext {
+                                module_drag: &mut self.module_drag,
+                                drag_state: &mut self.drag_state,
+                                cable_actions: &mut cable_actions,
+                                port_locations: &mut port_locations,
+                                port_interaction_active: &mut self.port_interaction_active,
+                                hovered_port: &mut self.hovered_port,
+                                selected_cable: &mut self.selected_cable,
+                                drag_success: &mut self.drag_success,
+                                cables_snapshot: &cables_snapshot,
+                                visual_positions: &visual_positions,
+                                zoom,
+                            };
+
+                            draw_module(
+                                ui,
+                                i,
+                                module.as_mut(),
+                                rect,
+                                false,
+                                &mut render_ctx,
+                            );
+                        }
+                    }
+
+                    // Pass 2: Render Dragged Module
+                    if let Some(d_idx) = dragged_idx {
+                        if let Some(drag) = &self.module_drag {
+                            // Calculate Position
+                            let mouse_pos =
+                                ui.input(|i| i.pointer.hover_pos()).unwrap_or(start_pos);
+                            let new_pos = mouse_pos + drag.offset;
+
+                            // Use Drop Spot from logic above for Highlight
+                            let (snap_row, snap_hp) = drop_spot.unwrap_or((0, 0));
+
+                            // Draw Highlight at Snap Position
+                            let module = &mut engine.modules_mut()[d_idx];
+                            let width = module.hp() as f32 * hp_width;
+                            let snap_rect = egui::Rect::from_min_size(
+                                start_pos
+                                    + egui::vec2(
+                                        snap_hp as f32 * hp_width,
+                                        snap_row as f32 * row_height,
+                                    ),
+                                egui::vec2(width, row_height - 10.0),
+                            );
+
+                            ui.painter().rect_filled(
+                                snap_rect,
+                                5.0,
+                                Color32::from_rgba_premultiplied(255, 255, 255, 50),
+                            );
+
+                            // Draw Module at dragged position
+                            let drag_rect = egui::Rect::from_min_size(
+                                new_pos,
+                                egui::vec2(width, row_height - 10.0),
+                            );
+
+                            let mut render_ctx = RenderContext {
+                                module_drag: &mut self.module_drag,
+                                drag_state: &mut self.drag_state,
+                                cable_actions: &mut cable_actions,
+                                port_locations: &mut port_locations,
+                                port_interaction_active: &mut self.port_interaction_active,
+                                hovered_port: &mut self.hovered_port,
+                                selected_cable: &mut self.selected_cable,
+                                drag_success: &mut self.drag_success,
+                                cables_snapshot: &cables_snapshot,
+                                visual_positions: &visual_positions,
+                                zoom,
+                            };
+
+                            draw_module(
+                                ui,
+                                d_idx,
+                                module.as_mut(),
+                                drag_rect,
+                                true,
+                                &mut render_ctx,
+                            );
+
+                            // Handle Release
+                            if ui.input(|i| i.pointer.any_released()) {
+                                // Apply Move
+                                engine.set_module_position(d_idx, snap_row, snap_hp);
+                                self.module_drag = None;
+
+                                // Save Patch
+                                let patch = engine.to_patch();
+                                if let Ok(json) = serde_json::to_string_pretty(&patch) {
+                                    if let Err(e) = fs::write(&self.json_path, json) {
+                                        eprintln!("Failed to save patch: {}", e);
+                                    } else {
+                                        println!("Patch saved to {}", self.json_path);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Pass 3: Draw Cables
+                    self.cable_hovered = false;
+                    let mut closest_cable_idx = None;
+                    let mut min_dist = 20.0; // Hit threshold
+                    let pointer_pos = ui.input(|i| i.pointer.hover_pos());
+
+                    // First pass: Find closest cable to mouse
+                    if let Some(mouse_pos) = pointer_pos {
+                        if self.drag_state.is_none()
+                            && self.module_drag.is_none()
+                            && !self.port_interaction_active
+                        {
+                            for (i, cable) in cables_snapshot.iter().enumerate() {
+                                let from_pos = port_locations.get(&(
+                                    cable.from_module as usize,
+                                    false,
+                                    cable.from_port as usize,
+                                ));
+                                let to_pos = port_locations.get(&(
+                                    cable.to_module as usize,
+                                    true,
+                                    cable.to_port as usize,
+                                ));
+
+                                if let (Some(start), Some(end)) = (from_pos, to_pos) {
+                                    let c1 = *start + egui::vec2(0.0, 50.0 * zoom);
+                                    let c2 = *end + egui::vec2(0.0, -50.0 * zoom);
+
+                                    // Create bezier for hit testing
+                                    let bezier = egui::epaint::CubicBezierShape::from_points_stroke(
+                                        [*start, c1, c2, *end],
+                                        false,
+                                        Color32::TRANSPARENT,
+                                        Stroke::default(),
+                                    );
+
+                                    // Precise hit test using flattened points
+                                    for p in bezier.flatten(Some(1.0)) {
+                                        let d = p.distance(mouse_pos);
+                                        if d < min_dist {
+                                            min_dist = d;
+                                            closest_cable_idx = Some(i);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Second pass: Draw cables
+                    for (i, cable) in cables_snapshot.iter().enumerate() {
+                        let from_pos = port_locations.get(&(
+                            cable.from_module as usize,
+                            false,
+                            cable.from_port as usize,
+                        ));
+                        let to_pos = port_locations.get(&(
+                            cable.to_module as usize,
+                            true,
+                            cable.to_port as usize,
+                        ));
+
+                        if let (Some(start), Some(end)) = (from_pos, to_pos) {
+                            let is_selected = self.selected_cable == Some(i);
+                            let is_hovered = closest_cable_idx == Some(i);
+
+                            if is_hovered {
+                                self.cable_hovered = true;
+                            }
+
+                            let color = if is_selected || is_hovered {
+                                Color32::YELLOW
+                            } else {
+                                Color32::from_rgb(100, 200, 100) // Greenish
+                            };
+
+                            let width =
+                                if is_selected || is_hovered { 4.0 * zoom } else { 2.0 * zoom };
+
+                            let c1 = *start + egui::vec2(0.0, 50.0 * zoom);
+                            let c2 = *end + egui::vec2(0.0, -50.0 * zoom);
+
+                            let bezier = egui::epaint::CubicBezierShape::from_points_stroke(
+                                [*start, c1, c2, *end],
+                                false,
+                                Color32::TRANSPARENT,
+                                Stroke::new(width, color),
+                            );
+                            ui.painter().add(bezier);
+
+                            // Handle interactions if hovered
+                            if is_hovered && ui.input(|inp| inp.pointer.primary_clicked()) {
+                                self.selected_cable = Some(i);
+                            }
+
+                            // Handle dragging selected/hovered cable (disconnecting)
+                            if is_hovered
+                                && ui.input(|inp| inp.pointer.primary_down())
+                                && !self.port_interaction_active
+                            {
+                                // Check if we started a drag (delta movement)
+                                if ui.input(|inp| inp.pointer.delta().length() > 0.0) {
+                                    if let Some(ptr) = pointer_pos {
+                                        let dist_to_start = start.distance(ptr);
+                                        let dist_to_end = end.distance(ptr);
+
+                                        if dist_to_end < dist_to_start {
+                                            // Closer to input (end): Disconnect Input
+                                            cable_actions.push(CableAction::Remove(i));
+                                            self.drag_state = Some(DragState {
+                                                from_module: cable.from_module as usize,
+                                                from_port: cable.from_port as usize,
+                                                from_is_input: false,
+                                                original_cable: Some(cable.clone()),
+                                            });
+                                        } else {
+                                            // Closer to output (start): Disconnect Output
+                                            cable_actions.push(CableAction::Remove(i));
+                                            self.drag_state = Some(DragState {
+                                                from_module: cable.to_module as usize,
+                                                from_port: cable.to_port as usize,
+                                                from_is_input: true,
+                                                original_cable: Some(cable.clone()),
+                                            });
+                                        }
+                                        self.selected_cable = None; // Deselect after picking up
+                                                                    // Mark that we successfully picked up a cable to prevent other interactions this frame
+                                        self.port_interaction_active = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Draw Dragging Cable
+                    if let Some(drag) = &self.drag_state {
+                        if let Some(mouse_pos) = ui.input(|i| i.pointer.hover_pos()) {
+                            let start = if drag.from_is_input {
+                                port_locations.get(&(drag.from_module, true, drag.from_port))
+                            } else {
+                                port_locations.get(&(drag.from_module, false, drag.from_port))
+                            };
+
+                            if let Some(start_pos) = start {
+                                let color = Color32::WHITE;
+                                let (c1, c2) = if drag.from_is_input {
+                                    (
+                                        *start_pos + egui::vec2(0.0, -50.0 * zoom),
+                                        mouse_pos + egui::vec2(0.0, 50.0 * zoom),
+                                    )
+                                } else {
+                                    (
+                                        *start_pos + egui::vec2(0.0, 50.0 * zoom),
+                                        mouse_pos + egui::vec2(0.0, -50.0 * zoom),
+                                    )
+                                };
+
+                                let bezier = egui::epaint::CubicBezierShape::from_points_stroke(
+                                    [*start_pos, c1, c2, mouse_pos],
+                                    false,
+                                    Color32::TRANSPARENT,
+                                    Stroke::new(3.0 * zoom, color),
+                                );
+                                ui.painter().add(bezier);
+                            }
+                        }
+
+                        if ui.input(|i| i.key_pressed(Key::Escape)) {
+                            if let Some(orig) = &drag.original_cable {
+                                engine.add_cable(
+                                    orig.from_module,
+                                    orig.from_port,
+                                    orig.to_module,
+                                    orig.to_port,
+                                );
+                            }
+                            self.drag_state = None;
+                        } else if ui.input(|i| i.pointer.any_released()) {
+                            self.drag_state = None;
+                            self.drag_success = false;
+                        }
+                    }
+
+                    // Apply deferred cable actions (MOVED to end of frame to ensure actions from Pass 3 are caught)
+                    let mut removals: Vec<usize> = cable_actions
+                        .iter()
+                        .filter_map(|a| match a {
+                            CableAction::Remove(idx) => Some(*idx),
+                            _ => None,
+                        })
+                        .collect();
+                    removals.sort_by(|a, b| b.cmp(a));
+                    removals.dedup();
+                    for idx in removals {
+                        engine.remove_cable(idx);
+                    }
+                    for action in &cable_actions {
+                        if let CableAction::Add(fm, fp, tm, tp) = action {
+                            engine.add_cable(*fm, *fp, *tm, *tp);
+                        }
+                    }
+                });
+        });
+
+        // Request repaint to keep UI responsive
+        ctx.request_repaint();
+    }
+}
