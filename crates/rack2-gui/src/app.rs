@@ -128,6 +128,57 @@ impl RackApp {
         }
     }
 
+    pub fn import_selection(&mut self, path: PathBuf) {
+        let mut engine = self.engine.lock().unwrap();
+
+        if let Ok(content) = fs::read_to_string(&path) {
+            // Find max row/hp currently in use to avoid overlap
+            // A simple strategy: Place imported modules below the current lowest module
+            // Or just at (0,0) and let user move them if empty, but we want to avoid overlap.
+            // Better: find the bottom-most row occupied, and start inserting 2 rows below that.
+
+            let mut max_row = 0;
+            for (_, (r, _)) in engine.module_positions.iter().enumerate() {
+                if *r > max_row {
+                    max_row = *r;
+                }
+            }
+
+            // Add extra height from modules in that row
+            let mut max_height_in_last_row = 0;
+            for (i, (r, _)) in engine.module_positions.iter().enumerate() {
+                if *r == max_row {
+                    // We need to look up module height, but currently we assume ~15 rows?
+                    // Actually modules don't expose height yet, they are standard Eurorack 3U (128.5mm)
+                    // In VCV/Rack2, height is usually fixed to ROW_HEIGHT (which is 380px or similar).
+                    // So we can just jump one row height down.
+                    // But our grid logic uses `row` index.
+                    // Let's assume row is an index (0, 1, 2...), not pixels.
+                    // If row is pixels, we need to know the height.
+                    // Let's look at how draw_module uses row.
+                    // It uses `module.row as f32 * ROW_HEIGHT`.
+                    // So row is indeed a row index (0, 1, 2).
+                    // Most modules are 1 row high.
+                    // So we just add 1 to max_row.
+                    max_height_in_last_row = 1;
+                }
+            }
+
+            let start_row =
+                if engine.modules().is_empty() { 0 } else { max_row + max_height_in_last_row + 1 }; // +1 for spacing
+
+            if let Ok(_) = rack2_loader::load_from_json_offset(&content, &mut *engine, start_row, 0)
+            {
+                self.is_dirty = true;
+                self.status_msg = "Imported selection".to_string();
+            } else {
+                self.status_msg = "Failed to parse selection".to_string();
+            }
+        } else {
+            self.status_msg = "Failed to read selection file".to_string();
+        }
+    }
+
     pub fn new(_cc: &eframe::CreationContext) -> Self {
         // Initialize Engine
         let graph = Graph::default();

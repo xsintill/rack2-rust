@@ -178,18 +178,20 @@ pub fn show_menu_bar(ctx: &egui::Context, app: &mut RackApp) {
 
                     // Revert
                     if ui
-                        .add(
-                            Button::new(RichText::new("Revert").color(Color32::RED))
-                                .wrap(false)
-                                .shortcut_text(ctx.format_shortcut(&KeyboardShortcut::new(
-                                    Modifiers::CTRL | Modifiers::SHIFT,
-                                    Key::O,
-                                ))),
-                        )
+                        .add(Button::new("Revert").wrap(false).shortcut_text(ctx.format_shortcut(
+                            &KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::O),
+                        )))
                         .clicked()
                     {
-                        println!("Revert clicked");
                         ui.close_menu();
+                        if let Some(path) = &app.current_path {
+                            app.load_patch(path.clone());
+                            app.status_msg = "Reverted patch".to_string();
+                        } else {
+                            // If no file is associated, maybe just clear?
+                            // VCV Rack usually disables Revert if not saved, but for now we can just warn
+                            app.status_msg = "Cannot revert: No file saved".to_string();
+                        }
                     }
 
                     if ui.add(Button::new("Overwrite template").wrap(false)).clicked() {
@@ -212,14 +214,16 @@ pub fn show_menu_bar(ctx: &egui::Context, app: &mut RackApp) {
 
                     ui.separator();
 
-                    if ui
-                        .add(
-                            Button::new(RichText::new("Import Selection").color(Color32::RED))
-                                .wrap(false),
-                        )
-                        .clicked()
-                    {
+                    if ui.add(Button::new("Import Selection").wrap(false)).clicked() {
                         ui.close_menu();
+                        let user_dir = RackApp::get_user_dir();
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Rack 2 Patch", &["rack", "json"])
+                            .set_directory(user_dir.unwrap_or(std::path::PathBuf::from(".")))
+                            .pick_file()
+                        {
+                            app.import_selection(path);
+                        }
                     }
 
                     ui.separator();

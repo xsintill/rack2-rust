@@ -118,6 +118,10 @@ impl Engine {
         self.modules.get_mut(index)
     }
 
+    pub fn get_module(&self, index: usize) -> Option<&Box<dyn Module + Send>> {
+        self.modules.get(index)
+    }
+
     pub fn num_modules(&self) -> usize {
         self.modules.len()
     }

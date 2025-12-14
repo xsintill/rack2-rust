@@ -17,7 +17,12 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-pub fn load_from_json(json: &str, engine: &mut Engine) -> Result<(), String> {
+pub fn load_from_json_offset(
+    json: &str,
+    engine: &mut Engine,
+    row_offset: usize,
+    hp_offset: usize,
+) -> Result<(), String> {
     let patch: Patch = serde_json::from_str(json).map_err(|e| e.to_string())?;
 
     let mut id_map: HashMap<u32, usize> = HashMap::new();
@@ -57,10 +62,18 @@ pub fn load_from_json(json: &str, engine: &mut Engine) -> Result<(), String> {
         let engine_id = engine.register_module(module);
         id_map.insert(mod_def.id, engine_id);
 
-        // Set position from patch
-        engine.set_module_position(engine_id, mod_def.row, mod_def.position);
+        // Set position from patch with offset
+        engine.set_module_position(
+            engine_id,
+            mod_def.row + row_offset,
+            mod_def.position + hp_offset,
+        );
 
         if mod_def.kind == "AudioOutput" {
+            // Note: Importing audio output might override existing one if logic elsewhere enforces single output
+            // For now we just set it, effectively "stealing" the output focus if one existed.
+            // Or maybe we shouldn't? Usually you only want one main output.
+            // But let's leave as is for flexibility.
             engine.set_audio_output_module(engine_id);
         }
     }
@@ -72,6 +85,10 @@ pub fn load_from_json(json: &str, engine: &mut Engine) -> Result<(), String> {
     }
 
     Ok(())
+}
+
+pub fn load_from_json(json: &str, engine: &mut Engine) -> Result<(), String> {
+    load_from_json_offset(json, engine, 0, 0)
 }
 
 pub fn load_from_file<P: AsRef<Path>>(path: P, engine: &mut Engine) -> Result<(), String> {
