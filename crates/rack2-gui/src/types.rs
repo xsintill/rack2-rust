@@ -31,4 +31,5 @@ pub struct RenderContext<'a> {
     pub cables_snapshot: &'a [Cable],
     pub visual_positions: &'a [(usize, usize)],
     pub zoom: f32,
+    pub is_dirty: &'a mut bool,
 }

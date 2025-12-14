@@ -2,6 +2,7 @@ use crate::constants::{HP_WIDTH, ROW_HEIGHT};
 use crate::menu::show_menu_bar;
 use crate::module_renderer::draw_module;
 use crate::types::{CableAction, DragState, ModuleDragState, RenderContext};
+use directories::UserDirs;
 use eframe::egui::{self, Color32, Key, Pos2, Stroke};
 use midir::{Ignore, MidiInput, MidiInputConnection};
 use rack2_audio::{realtime::CpalBackend, AudioBackend};
@@ -10,13 +11,17 @@ use rack2_dsp::midi::{MidiMessage, MIDI_BUS};
 use rack2_engine::Engine;
 use std::collections::HashMap;
 use std::fs;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 pub struct RackApp {
     pub engine: Arc<Mutex<Engine>>,
     pub _backend: Option<CpalBackend>,
     pub status_msg: String,
-    pub json_path: String,
+    pub current_path: Option<PathBuf>,
+    pub is_dirty: bool,
+    pub app_name: String,
+    pub version: String,
     pub _midi_in: Option<MidiInputConnection<()>>,
     pub midi_port_name: String,
     pub drag_state: Option<DragState>,
@@ -33,21 +38,42 @@ pub struct RackApp {
 }
 
 impl RackApp {
+    pub fn get_user_dir() -> Option<PathBuf> {
+        UserDirs::new()
+            .map(|dirs| dirs.document_dir().unwrap_or(dirs.home_dir()).join("rack2-rust"))
+    }
+
+    pub fn get_template_path() -> Option<PathBuf> {
+        Self::get_user_dir().map(|dir| dir.join("template.rack"))
+    }
+
     pub fn new(_cc: &eframe::CreationContext) -> Self {
         // Initialize Engine
         let graph = Graph::default();
         let patch = Patch::default();
         let mut engine = Engine::new(graph, patch);
 
-        // Try to load default patch or from arg
-        let json_path = "test_patch_vca_lfo.json".to_string();
-        if let Ok(content) = fs::read_to_string(&json_path) {
-            if let Err(e) = rack2_loader::load_from_json(&content, &mut engine) {
-                eprintln!("Failed to load default patch: {}", e);
+        // Try to load template or fallback to empty/default
+        let mut status_msg = "Running".to_string();
+
+        if let Some(template_path) = Self::get_template_path() {
+            if template_path.exists() {
+                if let Ok(content) = fs::read_to_string(&template_path) {
+                    if let Err(e) = rack2_loader::load_from_json(&content, &mut engine) {
+                        eprintln!("Failed to load template: {}", e);
+                        status_msg = format!("Failed to load template: {}", e);
+                    } else {
+                        status_msg = "Loaded template".to_string();
+                    }
+                }
+            } else {
+                // No template, try legacy default for dev or just leave empty
+                // For now, let's leave it empty as per "start with empty patch" instruction if template missing
+                // But for development continuity, let's see if we want to keep the hardcoded test patch?
+                // User said: "if it does not create an empty patch to begin with".
+                // So we stick to empty.
+                status_msg = "New Patch".to_string();
             }
-        } else {
-            // Fallback
-            let _ = rack2_loader::load_default_patch(&mut engine);
         }
 
         let engine = Arc::new(Mutex::new(engine));
@@ -113,8 +139,11 @@ impl RackApp {
         Self {
             engine,
             _backend: Some(backend),
-            status_msg: "Running".to_string(),
-            json_path,
+            status_msg,
+            current_path: None,
+            is_dirty: false,
+            app_name: "Rack 2 Rust".to_string(),
+            version: "0.1.0".to_string(),
             _midi_in: midi_in_conn,
             midi_port_name,
             drag_state: None,
@@ -127,16 +156,25 @@ impl RackApp {
             selected_cable: None,
             port_interaction_active: false,
             cable_hovered: false,
-            recent_files: vec![
-                "test_patch_vca_lfo.json".to_string(),
-                "test_patch_vcf_adsr.json".to_string(),
-            ],
+            recent_files: Vec::new(),
         }
     }
 }
 
 impl eframe::App for RackApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        // Update Title
+        let filename = self
+            .current_path
+            .as_ref()
+            .and_then(|p| p.file_stem())
+            .and_then(|s| s.to_str())
+            .unwrap_or("Untitled");
+
+        let dirty_marker = if self.is_dirty { " *" } else { "" };
+        let title = format!("{} {} - {}{}", self.app_name, self.version, filename, dirty_marker);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+
         // Handle Zoom
         let zoom_delta = ctx.input(|i| i.zoom_delta());
         if zoom_delta != 1.0 {
@@ -160,97 +198,24 @@ impl eframe::App for RackApp {
             });
         });
 
-        // 3. Render Development Toolbar (Below Menu)
-        egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
-            if self.error_open {
-                let mut open = self.error_open;
-                egui::Window::new("Error")
-                    .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 10.0))
-                    .open(&mut open)
-                    .show(ctx, |ui| {
-                        if let Some(msg) = &self.error_message {
-                            ui.label(egui::RichText::new(msg).color(Color32::RED));
-                        }
-                        if ui.button("OK").clicked() {
-                            self.error_open = false;
-                            self.error_message = None;
-                        }
-                    });
-                self.error_open = open;
-            }
-
-            // Lock engine to read state/modules
-            // Note: This locks the audio thread briefly.
-            let mut engine = self.engine.lock().unwrap();
-
-            ui.horizontal(|ui| {
-                let old_json_path = self.json_path.clone();
-                if ui.button("Reload Patch").clicked() {
-                    engine.clear();
-                    if let Ok(content) = fs::read_to_string(&self.json_path) {
-                        if let Err(e) = rack2_loader::load_from_json(&content, &mut *engine) {
-                            self.status_msg = format!("Failed to reload: {}", e);
-                            self.error_message = Some(format!("Failed to reload: {}", e));
-                            self.error_open = true;
-                        } else {
-                            self.status_msg = "Reloaded successfully".to_string();
-                        }
-                    } else {
-                        self.status_msg = "Failed to read patch file".to_string();
-                        self.error_message = Some("Failed to read patch file".to_string());
-                        self.error_open = true;
+        // 3. Render Development Toolbar (Below Menu) - REMOVED per user request for clean UI
+        if self.error_open {
+            // Only keep error dialog
+            let mut open = self.error_open;
+            egui::Window::new("Error")
+                .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 10.0))
+                .open(&mut open)
+                .show(ctx, |ui| {
+                    if let Some(msg) = &self.error_message {
+                        ui.label(egui::RichText::new(msg).color(Color32::RED));
                     }
-                }
-
-                egui::ComboBox::from_label("Select Patch").selected_text(&self.json_path).show_ui(
-                    ui,
-                    |ui| {
-                        ui.selectable_value(
-                            &mut self.json_path,
-                            "test_patch_vca_lfo.json".to_string(),
-                            "VCA LFO (Sequencer)",
-                        );
-                        ui.selectable_value(
-                            &mut self.json_path,
-                            "test_patch_vcf_adsr.json".to_string(),
-                            "VCF ADSR",
-                        );
-                        ui.selectable_value(
-                            &mut self.json_path,
-                            "test_patch_midi.json".to_string(),
-                            "MIDI Input",
-                        );
-                        ui.selectable_value(
-                            &mut self.json_path,
-                            "test_patch_distortion.json".to_string(),
-                            "Distortion",
-                        );
-                        ui.selectable_value(
-                            &mut self.json_path,
-                            "test_patch_dr909.json".to_string(),
-                            "DR909",
-                        );
-                    },
-                );
-
-                if self.json_path != old_json_path {
-                    engine.clear();
-                    if let Ok(content) = fs::read_to_string(&self.json_path) {
-                        if let Err(e) = rack2_loader::load_from_json(&content, &mut *engine) {
-                            self.status_msg = format!("Failed to load: {}", e);
-                            self.error_message = Some(format!("Failed to load: {}", e));
-                            self.error_open = true;
-                        } else {
-                            self.status_msg = format!("Loaded {}", self.json_path);
-                        }
-                    } else {
-                        self.status_msg = format!("Failed to read {}", self.json_path);
-                        self.error_message = Some(format!("Failed to read {}", self.json_path));
-                        self.error_open = true;
+                    if ui.button("OK").clicked() {
+                        self.error_open = false;
+                        self.error_message = None;
                     }
-                }
-            });
-        });
+                });
+            self.error_open = open;
+        }
 
         egui::CentralPanel::default().show(ctx, |ui| {
             let mut engine = self.engine.lock().unwrap(); // Lock again for CentralPanel
@@ -418,6 +383,7 @@ impl eframe::App for RackApp {
                                 cables_snapshot: &cables_snapshot,
                                 visual_positions: &visual_positions,
                                 zoom,
+                                is_dirty: &mut self.is_dirty,
                             };
 
                             draw_module(ui, i, module.as_mut(), rect, false, &mut render_ctx);
@@ -471,6 +437,7 @@ impl eframe::App for RackApp {
                                 cables_snapshot: &cables_snapshot,
                                 visual_positions: &visual_positions,
                                 zoom,
+                                is_dirty: &mut self.is_dirty,
                             };
 
                             draw_module(
@@ -488,15 +455,9 @@ impl eframe::App for RackApp {
                                 engine.set_module_position(d_idx, snap_row, snap_hp);
                                 self.module_drag = None;
 
-                                // Save Patch
-                                let patch = engine.to_patch();
-                                if let Ok(json) = serde_json::to_string_pretty(&patch) {
-                                    if let Err(e) = fs::write(&self.json_path, json) {
-                                        eprintln!("Failed to save patch: {}", e);
-                                    } else {
-                                        println!("Patch saved to {}", self.json_path);
-                                    }
-                                }
+                                // Mark as dirty instead of auto-saving
+                                self.is_dirty = true;
+                                self.status_msg = "Unsaved changes".to_string();
                             }
                         }
                     }
@@ -696,6 +657,11 @@ impl eframe::App for RackApp {
                         .collect();
                     removals.sort_by(|a, b| b.cmp(a));
                     removals.dedup();
+                    if !cable_actions.is_empty() {
+                        self.is_dirty = true;
+                        self.status_msg = "Unsaved changes".to_string();
+                    }
+
                     for idx in removals {
                         engine.remove_cable(idx);
                     }

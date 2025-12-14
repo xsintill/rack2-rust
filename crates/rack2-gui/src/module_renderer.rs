@@ -112,6 +112,7 @@ pub fn draw_module(
                                 .changed()
                             {
                                 module.set_param(p, val);
+                                *ctx.is_dirty = true;
                             }
                         }
                         ui.separator();
