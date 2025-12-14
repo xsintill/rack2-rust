@@ -107,10 +107,14 @@ pub fn draw_module(
                                 0.0..=1.0
                             };
 
-                            if ui
-                                .add(egui::Slider::new(&mut val, range).text(module.param_name(p)))
-                                .changed()
-                            {
+                            let old_val = val;
+                            let response = ui.add(egui::Slider::new(&mut val, range).text(module.param_name(p)));
+                            
+                            if response.drag_started() {
+                                *ctx.undo_param_change = Some((i, p, old_val));
+                            }
+                            
+                            if response.changed() {
                                 module.set_param(p, val);
                                 *ctx.is_dirty = true;
                             }

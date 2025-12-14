@@ -141,6 +141,10 @@ impl Engine {
         self.audio_output_module = None;
     }
 
+    pub fn clear_cables(&mut self) {
+        self.graph.cables.clear();
+    }
+
     pub fn set_audio_output_module(&mut self, module_idx: usize) {
         if module_idx < self.modules.len() {
             self.audio_output_module = Some(module_idx);
@@ -154,6 +158,40 @@ impl Engine {
     pub fn remove_cable(&mut self, index: usize) {
         if index < self.graph.cables.len() {
             self.graph.cables.remove(index);
+        }
+    }
+
+    pub fn remove_module(&mut self, index: usize) {
+        if index >= self.modules.len() {
+            return;
+        }
+
+        // 1. Remove cables connected to this module
+        self.graph
+            .cables
+            .retain(|c| c.from_module as usize != index && c.to_module as usize != index);
+
+        // 2. Adjust cable indices for modules shifted down
+        for cable in &mut self.graph.cables {
+            if cable.from_module as usize > index {
+                cable.from_module -= 1;
+            }
+            if cable.to_module as usize > index {
+                cable.to_module -= 1;
+            }
+        }
+
+        // 3. Remove module and position
+        self.modules.remove(index);
+        self.module_positions.remove(index);
+
+        // 4. Update audio output index if necessary
+        if let Some(audio_idx) = self.audio_output_module {
+            if audio_idx == index {
+                self.audio_output_module = None;
+            } else if audio_idx > index {
+                self.audio_output_module = Some(audio_idx - 1);
+            }
         }
     }
 

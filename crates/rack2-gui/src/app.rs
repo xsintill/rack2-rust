@@ -19,6 +19,74 @@ struct AppSettings {
     recent_files: Vec<PathBuf>,
 }
 
+use std::collections::VecDeque;
+
+pub struct HistoryState {
+    pub json: String,
+    pub action_name: String,
+}
+
+pub struct UndoManager {
+    undo_stack: VecDeque<HistoryState>,
+    redo_stack: VecDeque<HistoryState>,
+    max_history: usize,
+}
+
+impl Default for UndoManager {
+    fn default() -> Self {
+        Self { undo_stack: VecDeque::new(), redo_stack: VecDeque::new(), max_history: 100 }
+    }
+}
+
+impl UndoManager {
+    pub fn push_state(&mut self, state: String, action_name: String) {
+        // If the new state is identical to the last state, don't push
+        if let Some(last) = self.undo_stack.back() {
+            if last.json == state {
+                return;
+            }
+        }
+
+        self.undo_stack.push_back(HistoryState { json: state, action_name });
+        if self.undo_stack.len() > self.max_history {
+            self.undo_stack.pop_front();
+        }
+        self.redo_stack.clear();
+    }
+
+    pub fn undo(&mut self, current_state: String) -> Option<(String, String)> {
+        if let Some(prev_state) = self.undo_stack.pop_back() {
+            self.redo_stack.push_back(HistoryState {
+                json: current_state,
+                action_name: prev_state.action_name.clone(),
+            });
+            Some((prev_state.json, prev_state.action_name))
+        } else {
+            None
+        }
+    }
+
+    pub fn redo(&mut self, current_state: String) -> Option<(String, String)> {
+        if let Some(next_state) = self.redo_stack.pop_back() {
+            self.undo_stack.push_back(HistoryState {
+                json: current_state,
+                action_name: next_state.action_name.clone(),
+            });
+            Some((next_state.json, next_state.action_name))
+        } else {
+            None
+        }
+    }
+
+    pub fn get_undo_name(&self) -> Option<&str> {
+        self.undo_stack.back().map(|s| s.action_name.as_str())
+    }
+
+    pub fn get_redo_name(&self) -> Option<&str> {
+        self.redo_stack.back().map(|s| s.action_name.as_str())
+    }
+}
+
 pub struct RackApp {
     pub engine: Arc<Mutex<Engine>>,
     pub _backend: Option<CpalBackend>,
@@ -43,6 +111,7 @@ pub struct RackApp {
     pub help_open: bool,
     pub help_title: String,
     pub help_text: String,
+    pub undo_manager: UndoManager,
 }
 
 impl RackApp {
@@ -366,12 +435,102 @@ impl RackApp {
             help_open: false,
             help_title: String::new(),
             help_text: String::new(),
+            undo_manager: UndoManager::default(),
         }
+    }
+
+    #[allow(dead_code)]
+    pub fn push_undo_state(&mut self, action_name: &str) {
+        let engine = self.engine.lock().unwrap();
+        let patch = engine.to_patch();
+        if let Ok(json) = serde_json::to_string(&patch) {
+            self.undo_manager.push_state(json, action_name.to_string());
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn push_undo_state_from_patch(
+        &mut self,
+        patch: &rack2_core::patch::Patch,
+        action_name: &str,
+    ) {
+        if let Ok(json) = serde_json::to_string(patch) {
+            self.undo_manager.push_state(json, action_name.to_string());
+        }
+    }
+
+    pub fn undo(&mut self) {
+        let mut engine = self.engine.lock().unwrap();
+        let current_patch = engine.to_patch();
+
+        if let Ok(current_json) = serde_json::to_string(&current_patch) {
+            if let Some((prev_json, action_name)) = self.undo_manager.undo(current_json) {
+                // Restore state
+                engine.clear();
+                if let Ok(_) = rack2_loader::load_from_json(&prev_json, &mut *engine) {
+                    self.status_msg = format!("Undone {}", action_name);
+                    self.is_dirty = true;
+                } else {
+                    self.status_msg = "Undo failed".to_string();
+                }
+            } else {
+                self.status_msg = "Nothing to undo".to_string();
+            }
+        }
+    }
+
+    pub fn redo(&mut self) {
+        let mut engine = self.engine.lock().unwrap();
+        let current_patch = engine.to_patch();
+
+        if let Ok(current_json) = serde_json::to_string(&current_patch) {
+            if let Some((next_json, action_name)) = self.undo_manager.redo(current_json) {
+                engine.clear();
+                if let Ok(_) = rack2_loader::load_from_json(&next_json, &mut *engine) {
+                    self.status_msg = format!("Redone {}", action_name);
+                    self.is_dirty = true;
+                } else {
+                    self.status_msg = "Redo failed".to_string();
+                }
+            } else {
+                self.status_msg = "Nothing to redo".to_string();
+            }
+        }
+    }
+
+    pub fn clear_cables(&mut self) {
+        let mut engine = self.engine.lock().unwrap();
+        if engine.cables().is_empty() {
+            return;
+        }
+
+        // Push undo state
+        let patch = engine.to_patch();
+        if let Ok(json) = serde_json::to_string(&patch) {
+            self.undo_manager.push_state(json, "clear cables".to_string());
+        }
+
+        engine.clear_cables();
+        self.is_dirty = true;
+        self.status_msg = "Cleared cables".to_string();
     }
 }
 
 impl eframe::App for RackApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Handle global shortcuts
+        // Undo
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::Z)) {
+            self.undo();
+        }
+        // Redo (Ctrl+Shift+Z or Ctrl+Y)
+        if ctx.input_mut(|i| {
+            i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::Z)
+                || i.consume_key(egui::Modifiers::CTRL, egui::Key::Y)
+        }) {
+            self.redo();
+        }
+
         // Autosave every 15 seconds (approx, using frame count or timer would be better but for now let's do it on dirty actions or periodic check)
         // Since we don't have a timer easily in update loop without storage, let's just save on close.
         // But better: use ctx.input().time to check periodic save.
@@ -499,6 +658,44 @@ impl eframe::App for RackApp {
                         self.module_drag = None;
                     }
 
+                    // Check for delete key
+                    if let Some(drag) = &self.module_drag {
+                        if ui.input(|i| {
+                            i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)
+                        }) {
+                            // Save state before deleting
+                            let patch = engine.to_patch();
+                            // Push undo state using a helper that doesn't lock engine again
+                            // But `push_undo_state_from_patch` is on `self`, and we have borrowed `self` in `drag`?
+                            // Wait, `self.module_drag` is a field. We are in `update` method on `&mut self`.
+                            // `engine` is a local variable (MutexGuard).
+                            // We can't call `self.push_undo_state_from_patch` because `self` is borrowed?
+                            // Actually `self.engine.lock()` borrows `self.engine`.
+                            // We need to release `self` borrow if we want to call method on `self`.
+                            // But we are inside a big closure? No, we are in `update`.
+
+                            // The error was: `let mut engine = self.engine.lock().unwrap();`
+                            // Then `self.push_undo_state()` tries to lock `self.engine` again -> DEADLOCK or Error.
+                            // `push_undo_state_from_patch` just uses `self.undo_manager`.
+                            // So we need to call `self.undo_manager.push_state(json)`.
+                            // But `self.undo_manager` is on `self`.
+                            // We can access `self.undo_manager` if we don't have a mutable borrow on `self` conflicting with `engine` lock?
+                            // `engine` is `self.engine`. `undo_manager` is `self.undo_manager`. Distinct fields.
+                            // But Rust borrow checker might see `self` borrow.
+                            // Let's see: `let mut engine = self.engine.lock().unwrap();` borrows `self.engine` (or `self`?).
+                            // If we use `self.undo_manager`, it should be fine due to splitting borrows,
+                            // UNLESS we are calling a method on `self`.
+
+                            if let Ok(json) = serde_json::to_string(&patch) {
+                                self.undo_manager.push_state(json, "delete module".to_string());
+                            }
+
+                            engine.remove_module(drag.index);
+                            self.module_drag = None;
+                            self.is_dirty = true;
+                        }
+                    }
+
                     // Logic to resolve drag collisions and calculate valid drop spot
                     let mut drop_spot = None; // (row, hp)
 
@@ -599,6 +796,7 @@ impl eframe::App for RackApp {
                     );
 
                     let dragged_idx = self.module_drag.as_ref().map(|d| d.index);
+                    let mut undo_param_change = None;
 
                     // Pass 1: Render Non-Dragged Modules using VISUAL POSITIONS
                     for (i, module) in engine.modules_mut().iter_mut().enumerate() {
@@ -628,6 +826,7 @@ impl eframe::App for RackApp {
                                 visual_positions: &visual_positions,
                                 zoom,
                                 is_dirty: &mut self.is_dirty,
+                                undo_param_change: &mut undo_param_change,
                             };
 
                             draw_module(ui, i, module.as_mut(), rect, false, &mut render_ctx);
@@ -682,6 +881,7 @@ impl eframe::App for RackApp {
                                 visual_positions: &visual_positions,
                                 zoom,
                                 is_dirty: &mut self.is_dirty,
+                                undo_param_change: &mut undo_param_change,
                             };
 
                             draw_module(
@@ -695,6 +895,12 @@ impl eframe::App for RackApp {
 
                             // Handle Release
                             if ui.input(|i| i.pointer.any_released()) {
+                                // Save state before moving module
+                                let patch = engine.to_patch();
+                                if let Ok(json) = serde_json::to_string(&patch) {
+                                    self.undo_manager.push_state(json, "move module".to_string());
+                                }
+
                                 // Apply Move
                                 engine.set_module_position(d_idx, snap_row, snap_hp);
                                 self.module_drag = None;
@@ -703,6 +909,19 @@ impl eframe::App for RackApp {
                                 self.is_dirty = true;
                                 self.status_msg = "Unsaved changes".to_string();
                             }
+                        }
+                    }
+
+                    // Handle requested undo from module renderer (for knob turns)
+                    if let Some((mod_idx, param_idx, old_val)) = undo_param_change {
+                        let param_name = engine.modules()[mod_idx].param_name(param_idx);
+
+                        let mut patch = engine.to_patch();
+                        if let Some(module) = patch.modules.get_mut(mod_idx) {
+                            module.params.insert(param_name, old_val);
+                        }
+                        if let Ok(json) = serde_json::to_string(&patch) {
+                            self.undo_manager.push_state(json, "move knob".to_string());
                         }
                     }
 
@@ -816,6 +1035,15 @@ impl eframe::App for RackApp {
 
                                         if dist_to_end < dist_to_start {
                                             // Closer to input (end): Disconnect Input
+                                            // Save state before disconnect
+                                            let patch = engine.to_patch();
+                                            if let Ok(json) = serde_json::to_string(&patch) {
+                                                self.undo_manager.push_state(
+                                                    json,
+                                                    "disconnect cable".to_string(),
+                                                );
+                                            }
+
                                             cable_actions.push(CableAction::Remove(i));
                                             self.drag_state = Some(DragState {
                                                 from_module: cable.from_module as usize,
@@ -825,6 +1053,15 @@ impl eframe::App for RackApp {
                                             });
                                         } else {
                                             // Closer to output (start): Disconnect Output
+                                            // Save state before disconnect
+                                            let patch = engine.to_patch();
+                                            if let Ok(json) = serde_json::to_string(&patch) {
+                                                self.undo_manager.push_state(
+                                                    json,
+                                                    "disconnect cable".to_string(),
+                                                );
+                                            }
+
                                             cable_actions.push(CableAction::Remove(i));
                                             self.drag_state = Some(DragState {
                                                 from_module: cable.to_module as usize,
@@ -911,6 +1148,10 @@ impl eframe::App for RackApp {
                     }
                     for action in &cable_actions {
                         if let CableAction::Add(fm, fp, tm, tp) = action {
+                            let patch = engine.to_patch();
+                            if let Ok(json) = serde_json::to_string(&patch) {
+                                self.undo_manager.push_state(json, "connect cable".to_string());
+                            }
                             engine.add_cable(*fm, *fp, *tm, *tp);
                         }
                     }

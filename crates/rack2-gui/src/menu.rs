@@ -302,43 +302,45 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
         ui.set_min_width(220.0); // Force a minimum width for the Edit menu
         ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
             // Undo
+            let undo_name = app.undo_manager.get_undo_name().unwrap_or("");
+            let undo_label = if undo_name.is_empty() {
+                "Undo".to_string()
+            } else {
+                format!("Undo {}", undo_name)
+            };
+
             if ui
-                .add(
-                    Button::new(RichText::new("Undo").color(Color32::RED))
-                        .wrap(false)
-                        .shortcut_text(
-                            ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::Z)),
-                        ),
-                )
+                .add(Button::new(undo_label).wrap(false).shortcut_text(
+                    ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::Z)),
+                ))
                 .clicked()
             {
-                println!("Undo clicked");
                 ui.close_menu();
+                app.undo();
             }
 
             // Redo
+            let redo_name = app.undo_manager.get_redo_name().unwrap_or("");
+            let redo_label = if redo_name.is_empty() {
+                "Redo".to_string()
+            } else {
+                format!("Redo {}", redo_name)
+            };
+
             if ui
-                .add(
-                    Button::new(RichText::new("Redo").color(Color32::RED))
-                        .wrap(false)
-                        .shortcut_text(ctx.format_shortcut(&KeyboardShortcut::new(
-                            Modifiers::CTRL | Modifiers::SHIFT,
-                            Key::Z,
-                        ))),
-                )
+                .add(Button::new(redo_label).wrap(false).shortcut_text(
+                    ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::Y)),
+                ))
                 .clicked()
             {
-                println!("Redo clicked");
                 ui.close_menu();
+                app.redo();
             }
 
             // Clear cables
-            if ui
-                .add(Button::new(RichText::new("Clear cables").color(Color32::RED)).wrap(false))
-                .clicked()
-            {
-                println!("Clear cables clicked");
+            if ui.add(Button::new("Clear cables").wrap(false)).clicked() {
                 ui.close_menu();
+                app.clear_cables();
             }
 
             ui.separator();
