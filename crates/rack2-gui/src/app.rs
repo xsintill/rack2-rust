@@ -406,14 +406,7 @@ impl eframe::App for RackApp {
                                 zoom,
                             };
 
-                            draw_module(
-                                ui,
-                                i,
-                                module.as_mut(),
-                                rect,
-                                false,
-                                &mut render_ctx,
-                            );
+                            draw_module(ui, i, module.as_mut(), rect, false, &mut render_ctx);
                         }
                     }
 
@@ -505,6 +498,7 @@ impl eframe::App for RackApp {
                         if self.drag_state.is_none()
                             && self.module_drag.is_none()
                             && !self.port_interaction_active
+                            && !ui.ctx().is_using_pointer()
                         {
                             for (i, cable) in cables_snapshot.iter().enumerate() {
                                 let from_pos = port_locations.get(&(
@@ -593,6 +587,7 @@ impl eframe::App for RackApp {
                             if is_hovered
                                 && ui.input(|inp| inp.pointer.primary_down())
                                 && !self.port_interaction_active
+                                && !ui.ctx().is_using_pointer()
                             {
                                 // Check if we started a drag (delta movement)
                                 if ui.input(|inp| inp.pointer.delta().length() > 0.0) {
