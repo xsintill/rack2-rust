@@ -112,6 +112,8 @@ pub struct RackApp {
     pub help_title: String,
     pub help_text: String,
     pub undo_manager: UndoManager,
+    pub selected_modules: std::collections::HashSet<usize>,
+    pub scroll_to_selection: bool,
 }
 
 impl RackApp {
@@ -252,6 +254,110 @@ impl RackApp {
             }
         } else {
             self.status_msg = "Failed to read selection file".to_string();
+        }
+    }
+
+    fn _copy_selection_old(&self) -> Option<String> {
+        let engine = self.engine.lock().unwrap();
+        let full_patch = engine.to_patch();
+        drop(engine); // Unlock early
+
+        if self.selected_modules.is_empty() {
+            return None;
+        }
+
+        let mut modules = Vec::new();
+        let mut cables = Vec::new();
+
+        // 1. Collect selected modules
+        for module_def in full_patch.modules {
+            if self.selected_modules.contains(&(module_def.id as usize)) {
+                modules.push(module_def);
+            }
+        }
+
+        // 2. Collect cables where BOTH ends are selected
+        for cable in full_patch.cables {
+            let src_selected = self.selected_modules.contains(&(cable.from_module as usize));
+            let dst_selected = self.selected_modules.contains(&(cable.to_module as usize));
+
+            if src_selected && dst_selected {
+                cables.push(cable);
+            }
+        }
+
+        let selection_patch = Patch { name: "Selection".to_string(), modules, cables };
+
+        serde_json::to_string_pretty(&selection_patch).ok()
+    }
+
+    fn _paste_from_text_old(&mut self, text: String) {
+        // 1. Deserialize
+        let mut patch: Patch = match serde_json::from_str(&text) {
+            Ok(p) => p,
+            Err(_) => {
+                self.status_msg = "Clipboard does not contain valid patch data".to_string();
+                return;
+            }
+        };
+
+        if patch.modules.is_empty() {
+            self.status_msg = "Clipboard patch is empty".to_string();
+            return;
+        }
+
+        // 2. Normalize positions (find min row/hp)
+        let mut min_row = usize::MAX;
+        let mut min_hp = usize::MAX;
+
+        for m in &patch.modules {
+            if m.row < min_row {
+                min_row = m.row;
+            }
+            if m.position < min_hp {
+                min_hp = m.position;
+            }
+        }
+
+        // Avoid underflow if empty (checked above)
+        for m in &mut patch.modules {
+            m.row = m.row.saturating_sub(min_row);
+            m.position = m.position.saturating_sub(min_hp);
+        }
+
+        // 3. Calculate target position
+        let mut engine = self.engine.lock().unwrap();
+        let num_modules_before = engine.num_modules();
+
+        let mut max_row = 0;
+        let mut max_height_in_last_row = 0;
+
+        // Find bottom-most module
+        for (_, (r, _)) in engine.module_positions.iter().enumerate() {
+            if *r > max_row {
+                max_row = *r;
+                max_height_in_last_row = 1; // Default height
+            } else if *r == max_row {
+                max_height_in_last_row = 1;
+            }
+        }
+
+        let start_row =
+            if engine.modules().is_empty() { 0 } else { max_row + max_height_in_last_row + 1 };
+
+        // 4. Serialize back to string for loader
+        if let Ok(json) = serde_json::to_string(&patch) {
+            if let Ok(_) = rack2_loader::load_from_json_offset(&json, &mut *engine, start_row, 0) {
+                let num_modules_after = engine.num_modules();
+                self.selected_modules.clear();
+                for i in num_modules_before..num_modules_after {
+                    self.selected_modules.insert(i);
+                }
+                self.status_msg = "Pasted selection".to_string();
+                self.is_dirty = true;
+            } else {
+                self.status_msg = "Failed to load pasted patch".to_string();
+            }
         }
     }
 
@@ -436,6 +542,8 @@ impl RackApp {
             help_title: String::new(),
             help_text: String::new(),
             undo_manager: UndoManager::default(),
+            selected_modules: std::collections::HashSet::new(),
+            scroll_to_selection: false,
         }
     }
 
@@ -498,6 +606,152 @@ impl RackApp {
         }
     }
 
+    pub fn select_all(&mut self) {
+        let engine = self.engine.lock().unwrap();
+        let num_modules = engine.num_modules();
+        drop(engine);
+
+        self.selected_modules.clear();
+        for i in 0..num_modules {
+            self.selected_modules.insert(i);
+        }
+    }
+
+    pub fn deselect_all(&mut self) {
+        self.selected_modules.clear();
+    }
+
+    pub fn delete_selection(&mut self) {
+        if self.selected_modules.is_empty() {
+            return;
+        }
+
+        // 1. Save state for undo
+        let mut engine = self.engine.lock().unwrap();
+        let patch = engine.to_patch();
+        if let Ok(json) = serde_json::to_string(&patch) {
+            self.undo_manager.push_state(json, "delete selection".to_string());
+        }
+
+        // 2. Sort selected indices in descending order to avoid index shift issues
+        let mut indices: Vec<usize> = self.selected_modules.iter().cloned().collect();
+        indices.sort_by(|a, b| b.cmp(a));
+
+        // 3. Remove modules
+        for index in indices {
+            engine.remove_module(index);
+        }
+
+        // 4. Clear selection and update status
+        self.selected_modules.clear();
+        self.status_msg = "Deleted selection".to_string();
+        self.is_dirty = true;
+    }
+
+    pub fn copy_selection(&self) -> Option<String> {
+        let engine = self.engine.lock().unwrap();
+        let full_patch = engine.to_patch();
+        drop(engine); // Unlock early
+
+        if self.selected_modules.is_empty() {
+            return None;
+        }
+
+        let mut modules = Vec::new();
+        let mut cables = Vec::new();
+
+        // 1. Collect selected modules
+        for module_def in full_patch.modules {
+            if self.selected_modules.contains(&(module_def.id as usize)) {
+                modules.push(module_def);
+            }
+        }
+
+        // 2. Collect cables where BOTH ends are selected
+        for cable in full_patch.cables {
+            let src_selected = self.selected_modules.contains(&(cable.from_module as usize));
+            let dst_selected = self.selected_modules.contains(&(cable.to_module as usize));
+
+            if src_selected && dst_selected {
+                cables.push(cable);
+            }
+        }
+
+        let selection_patch = Patch { name: "Selection".to_string(), modules, cables };
+
+        serde_json::to_string_pretty(&selection_patch).ok()
+    }
+
+    pub fn paste_from_text(&mut self, text: String) {
+        // 1. Deserialize
+        let mut patch: Patch = match serde_json::from_str(&text) {
+            Ok(p) => p,
+            Err(_) => {
+                self.status_msg = "Clipboard does not contain valid patch data".to_string();
+                return;
+            }
+        };
+
+        if patch.modules.is_empty() {
+            self.status_msg = "Clipboard patch is empty".to_string();
+            return;
+        }
+
+        // 2. Normalize positions (find min row/hp)
+        let mut min_row = usize::MAX;
+        let mut min_hp = usize::MAX;
+
+        for m in &patch.modules {
+            if m.row < min_row {
+                min_row = m.row;
+            }
+            if m.position < min_hp {
+                min_hp = m.position;
+            }
+        }
+
+        // Avoid underflow if empty (checked above)
+        for m in &mut patch.modules {
+            m.row = m.row.saturating_sub(min_row);
+            m.position = m.position.saturating_sub(min_hp);
+        }
+
+        // 3. Calculate target position
+        let mut engine = self.engine.lock().unwrap();
+        let num_modules_before = engine.num_modules();
+
+        let mut max_row = 0;
+        let mut max_height_in_last_row = 0;
+
+        // Find bottom-most module
+        for (_, (r, _)) in engine.module_positions.iter().enumerate() {
+            if *r > max_row {
+                max_row = *r;
+                max_height_in_last_row = 1; // Default height
+            } else if *r == max_row {
+                max_height_in_last_row = 1;
+            }
+        }
+
+        let start_row =
+            if engine.modules().is_empty() { 0 } else { max_row + max_height_in_last_row + 1 };
+
+        // 4. Serialize back to string for loader
+        if let Ok(json) = serde_json::to_string(&patch) {
+            if let Ok(_) = rack2_loader::load_from_json_offset(&json, &mut *engine, start_row, 0) {
+                let num_modules_after = engine.num_modules();
+                self.selected_modules.clear();
+                for i in num_modules_before..num_modules_after {
+                    self.selected_modules.insert(i);
+                }
+                self.status_msg = "Pasted selection".to_string();
+                self.is_dirty = true;
+            } else {
+                self.status_msg = "Failed to load pasted patch".to_string();
+            }
+        }
+    }
+
     pub fn clear_cables(&mut self) {
         let mut engine = self.engine.lock().unwrap();
         if engine.cables().is_empty() {
@@ -530,6 +784,52 @@ impl eframe::App for RackApp {
         }) {
             self.redo();
         }
+
+        // Copy (Ctrl+C)
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::C)) {
+            if let Some(text) = self.copy_selection() {
+                if let Ok(mut clipboard) = arboard::Clipboard::new() {
+                    if let Err(e) = clipboard.set_text(text) {
+                        self.status_msg = format!("Failed to set clipboard: {}", e);
+                    } else {
+                        self.status_msg = "Copied selection".to_string();
+                    }
+                } else {
+                    self.status_msg = "Failed to access clipboard".to_string();
+                }
+            } else {
+                self.status_msg = "No modules selected".to_string();
+            }
+        }
+
+        // Paste (Ctrl+V)
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::V)) {
+            if let Ok(mut clipboard) = arboard::Clipboard::new() {
+                if let Ok(text) = clipboard.get_text() {
+                    self.paste_from_text(text);
+                } else {
+                    self.status_msg = "Clipboard empty or not text".to_string();
+                }
+            } else {
+                self.status_msg = "Failed to access clipboard".to_string();
+            }
+        }
+
+        // Delete (Delete or Backspace)
+        if ctx.input_mut(|i| {
+            i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)
+                || i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
+        }) {
+            self.delete_selection();
+        }
+
+        // Select All (Ctrl+A)
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::A)) {
+            self.select_all();
+        }
+
+        // Deselect (Esc) - Handled below in ScrollArea logic but useful global fallback?
+        // Actually Esc is used for cancelling drag. Let's keep it local.
 
         // Autosave every 15 seconds (approx, using frame count or timer would be better but for now let's do it on dirty actions or periodic check)
         // Since we don't have a timer easily in update loop without storage, let's just save on close.
@@ -830,6 +1130,39 @@ impl eframe::App for RackApp {
                             };
 
                             draw_module(ui, i, module.as_mut(), rect, false, &mut render_ctx);
+
+                            // Draw selection outline if selected
+                            if self.selected_modules.contains(&i) {
+                                ui.painter().rect_stroke(
+                                    rect,
+                                    5.0,
+                                    egui::Stroke::new(2.0, Color32::from_rgb(0, 255, 255)), // Cyan selection color
+                                );
+                            }
+
+                            // Handle click to select
+                            if ui.input(|inp| inp.pointer.any_click()) {
+                                // Check if mouse is within rect
+                                if let Some(pos) = ui.input(|inp| inp.pointer.hover_pos()) {
+                                    if rect.contains(pos) {
+                                        let modifiers = ui.input(|inp| inp.modifiers);
+                                        if modifiers.ctrl || modifiers.shift {
+                                            // Toggle selection
+                                            if self.selected_modules.contains(&i) {
+                                                self.selected_modules.remove(&i);
+                                            } else {
+                                                self.selected_modules.insert(i);
+                                            }
+                                        } else {
+                                            // Exclusive select
+                                            if !self.selected_modules.contains(&i) {
+                                                self.selected_modules.clear();
+                                                self.selected_modules.insert(i);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -1155,10 +1488,183 @@ impl eframe::App for RackApp {
                             engine.add_cable(*fm, *fp, *tm, *tp);
                         }
                     }
+
+                    // Handle Scroll to Selection
+                    if self.scroll_to_selection {
+                        let mut min_pos = egui::Pos2::new(f32::MAX, f32::MAX);
+                        let mut max_pos = egui::Pos2::new(f32::MIN, f32::MIN);
+                        let mut found = false;
+
+                        // Find bounds of selected modules
+                        for (i, (row, hp)) in engine.module_positions.iter().enumerate() {
+                            if self.selected_modules.contains(&i) {
+                                let module_rect = egui::Rect::from_min_size(
+                                    egui::pos2(*hp as f32 * HP_WIDTH, *row as f32 * ROW_HEIGHT),
+                                    egui::vec2(HP_WIDTH * 10.0, ROW_HEIGHT), // Approx size
+                                );
+                                min_pos = min_pos.min(module_rect.min);
+                                max_pos = max_pos.max(module_rect.max);
+                                found = true;
+                            }
+                        }
+
+                        if found {
+                            let rect = egui::Rect::from_min_max(min_pos, max_pos);
+                            ui.scroll_to_rect(rect, None);
+                        }
+                        self.scroll_to_selection = false;
+                    }
                 });
         });
 
         // Request repaint to keep UI responsive
         ctx.request_repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rack2_core::patch::Patch;
+
+    #[test]
+    fn test_copy_paste_logic() {
+        // Setup engine
+        let graph = Graph::default();
+        let patch = Patch::default();
+        let engine = Arc::new(Mutex::new(Engine::new(graph, patch)));
+
+        // Add a module (manually or via loader helpers)
+        {
+            let mut engine = engine.lock().unwrap();
+            rack2_loader::load_default_patch(&mut engine).unwrap();
+            // Default patch has 3 modules: Osc(0), Gain(1), Out(2)
+            // And cables: 0:0->1:0, 1:0->2:0
+        }
+
+        let mut app = RackApp {
+            engine: engine.clone(),
+            selected_modules: std::collections::HashSet::new(),
+            // Init other required fields with defaults or dummies
+            status_msg: String::new(),
+            current_path: None,
+            is_dirty: false,
+            app_name: "Test".to_string(),
+            version: "0.0.0".to_string(),
+            _backend: None,
+            _midi_in: None,
+            midi_port_name: String::new(),
+            drag_state: None,
+            module_drag: None,
+            zoom: 1.0,
+            error_message: None,
+            error_open: false,
+            drag_success: false,
+            hovered_port: None,
+            selected_cable: None,
+            port_interaction_active: false,
+            cable_hovered: false,
+            recent_files: Vec::new(),
+            help_open: false,
+            help_title: String::new(),
+            help_text: String::new(),
+            undo_manager: UndoManager::default(),
+            scroll_to_selection: false,
+        };
+
+        // Select Oscillator (0) and Gain (1)
+        app.selected_modules.insert(0);
+        app.selected_modules.insert(1);
+
+        // Copy
+        let json = app.copy_selection().expect("Should return JSON");
+        println!("Copied JSON: {}", json);
+
+        // Check JSON contains 2 modules and 1 cable (between 0 and 1)
+        let patch: Patch = serde_json::from_str(&json).unwrap();
+        assert_eq!(patch.modules.len(), 2);
+        assert_eq!(patch.cables.len(), 1); // Cable 0->1 should be there. Cable 1->2 should NOT (2 not selected)
+
+        // Paste
+        app.paste_from_text(json);
+
+        // Check engine has 3 + 2 = 5 modules
+        let engine = engine.lock().unwrap();
+        assert_eq!(engine.num_modules(), 5);
+
+        // Check new cable exists
+        // Original cables: 2. New cables: 1. Total: 3.
+        let full_patch = engine.to_patch();
+        assert_eq!(full_patch.cables.len(), 3);
+
+        // Check selection updated (should be new modules 3 and 4)
+        assert_eq!(app.selected_modules.len(), 2);
+        assert!(app.selected_modules.contains(&3));
+        assert!(app.selected_modules.contains(&4));
+    }
+
+    #[test]
+    fn test_delete_selection() {
+        // Setup engine
+        let graph = Graph::default();
+        let patch = Patch::default();
+        let engine = Arc::new(Mutex::new(Engine::new(graph, patch)));
+
+        // Add 3 modules
+        {
+            let mut engine = engine.lock().unwrap();
+            rack2_loader::load_default_patch(&mut engine).unwrap();
+            // Default patch: Osc(0), Gain(1), Out(2)
+        }
+
+        let mut app = RackApp {
+            engine: engine.clone(),
+            selected_modules: std::collections::HashSet::new(),
+            status_msg: String::new(),
+            current_path: None,
+            is_dirty: false,
+            app_name: "Test".to_string(),
+            version: "0.0.0".to_string(),
+            _backend: None,
+            _midi_in: None,
+            midi_port_name: String::new(),
+            drag_state: None,
+            module_drag: None,
+            zoom: 1.0,
+            error_message: None,
+            error_open: false,
+            drag_success: false,
+            hovered_port: None,
+            selected_cable: None,
+            port_interaction_active: false,
+            cable_hovered: false,
+            recent_files: Vec::new(),
+            help_open: false,
+            help_title: String::new(),
+            help_text: String::new(),
+            undo_manager: UndoManager::default(),
+            scroll_to_selection: false,
+        };
+
+        // Select Middle Module (Gain at index 1)
+        app.selected_modules.insert(1);
+
+        // Delete
+        app.delete_selection();
+
+        let engine = engine.lock().unwrap();
+        // Should have 2 modules left: Osc (was 0) and Out (was 2, now 1)
+        assert_eq!(engine.num_modules(), 2);
+
+        let patch = engine.to_patch();
+        assert_eq!(patch.modules[0].kind, "SineOsc");
+        assert_eq!(patch.modules[1].kind, "AudioOutput");
+
+        // Cables connected to module 1 should be gone
+        // Original cables: 0->1, 1->2. Both connected to 1. So both should be gone.
+        assert_eq!(patch.cables.len(), 0);
+
+        // Selection should be empty
+        assert!(app.selected_modules.is_empty());
     }
 }

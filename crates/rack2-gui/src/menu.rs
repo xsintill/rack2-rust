@@ -346,37 +346,29 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
             ui.separator();
 
             // 0 selected modules (Label)
-            ui.label("0 selected modules");
+            let num_selected = app.selected_modules.len();
+            ui.label(format!("{} selected modules", num_selected));
 
             // Select all
             if ui
-                .add(
-                    Button::new(RichText::new("Select all").color(Color32::RED))
-                        .wrap(false)
-                        .shortcut_text(
-                            ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::A)),
-                        ),
-                )
+                .add(Button::new("Select all").wrap(false).shortcut_text(
+                    ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::A)),
+                ))
                 .clicked()
             {
-                println!("Select all clicked");
                 ui.close_menu();
+                app.select_all();
             }
 
             // Deselect
             if ui
-                .add(
-                    Button::new(RichText::new("Deselect").color(Color32::RED))
-                        .wrap(false)
-                        .shortcut_text(ctx.format_shortcut(&KeyboardShortcut::new(
-                            Modifiers::CTRL | Modifiers::SHIFT,
-                            Key::A,
-                        ))),
-                )
+                .add(Button::new("Deselect").wrap(false).shortcut_text(ctx.format_shortcut(
+                    &KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::A),
+                )))
                 .clicked()
             {
-                println!("Deselect clicked");
                 ui.close_menu();
+                app.deselect_all();
             }
 
             // Copy
@@ -390,8 +382,20 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
                 )
                 .clicked()
             {
-                println!("Copy clicked");
                 ui.close_menu();
+                if let Some(text) = app.copy_selection() {
+                    if let Ok(mut clipboard) = arboard::Clipboard::new() {
+                        if let Err(e) = clipboard.set_text(text) {
+                            app.status_msg = format!("Failed to set clipboard: {}", e);
+                        } else {
+                            app.status_msg = "Copied selection".to_string();
+                        }
+                    } else {
+                        app.status_msg = "Failed to access clipboard".to_string();
+                    }
+                } else {
+                    app.status_msg = "No modules selected".to_string();
+                }
             }
 
             // Paste
@@ -405,8 +409,16 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
                 )
                 .clicked()
             {
-                println!("Paste clicked");
                 ui.close_menu();
+                if let Ok(mut clipboard) = arboard::Clipboard::new() {
+                    if let Ok(text) = clipboard.get_text() {
+                        app.paste_from_text(text);
+                    } else {
+                        app.status_msg = "Clipboard empty or not text".to_string();
+                    }
+                } else {
+                    app.status_msg = "Failed to access clipboard".to_string();
+                }
             }
 
             // Save selection as
@@ -520,8 +532,8 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
                 )
                 .clicked()
             {
-                println!("Delete clicked");
                 ui.close_menu();
+                app.delete_selection();
             }
         });
     });
