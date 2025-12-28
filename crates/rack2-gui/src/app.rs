@@ -1144,7 +1144,11 @@ impl eframe::App for RackApp {
                             if ui.input(|inp| inp.pointer.any_click()) {
                                 // Check if mouse is within rect
                                 if let Some(pos) = ui.input(|inp| inp.pointer.hover_pos()) {
-                                    if rect.contains(pos) {
+                                    // Check if obscured by another layer (e.g. menu)
+                                    let top_layer = ui.ctx().layer_id_at(pos);
+                                    let obscured = top_layer != Some(ui.layer_id());
+
+                                    if !obscured && rect.contains(pos) {
                                         let modifiers = ui.input(|inp| inp.modifiers);
                                         if modifiers.ctrl || modifiers.shift {
                                             // Toggle selection
