@@ -526,7 +526,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
             // Delete
             if ui
                 .add(
-                    Button::new(RichText::new("Delete").color(Color32::RED))
+                    Button::new(RichText::new("Delete").color(Color32::GRAY))
                         .wrap(false)
                         .shortcut_text("Backspace/Delete"),
                 )
