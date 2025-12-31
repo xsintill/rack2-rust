@@ -1,5 +1,6 @@
 use crate::app::RackApp;
 use eframe::egui::{self, Button, Color32, Key, KeyboardShortcut, Modifiers, RichText};
+use rack2_core::patch::Patch;
 
 pub fn show_menu_bar(ctx: &egui::Context, app: &mut RackApp) {
     let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
@@ -433,10 +434,23 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
             }
 
             // Paste
+            let mut can_paste = false;
+            if let Ok(mut clipboard) = arboard::Clipboard::new() {
+                if let Ok(text) = clipboard.get_text() {
+                    // Verify the content of the text in the clipboard are valid modules
+                    if serde_json::from_str::<Patch>(&text).is_ok() {
+                        can_paste = true;
+                    }
+                }
+            }
+
             if ui
-                .add(Button::new("Paste").wrap(false).shortcut_text(
-                    ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::V)),
-                ))
+                .add_enabled(
+                    can_paste,
+                    Button::new("Paste").wrap(false).shortcut_text(
+                        ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::V)),
+                    ),
+                )
                 .clicked()
             {
                 ui.close_menu();
