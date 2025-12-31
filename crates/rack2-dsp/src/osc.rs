@@ -125,4 +125,8 @@ impl Module for SineOsc {
             _ => format!("{}", param),
         }
     }
+
+    fn param_range(&self, _param: usize) -> std::ops::RangeInclusive<f32> {
+        20.0..=2000.0
+    }
 }

@@ -102,7 +102,7 @@ impl Module for Sequencer {
     }
 
     fn hp(&self) -> usize {
-        14        
+        14
     }
 
     fn get_param(&self, param: usize) -> f32 {
@@ -121,5 +121,9 @@ impl Module for Sequencer {
 
     fn param_name(&self, param: usize) -> String {
         format!("Step {}", param + 1)
+    }
+
+    fn param_range(&self, _param: usize) -> std::ops::RangeInclusive<f32> {
+        0.0..=1.0
     }
 }

@@ -168,4 +168,8 @@ impl Module for ADSR {
             _ => format!("{}", param),
         }
     }
+
+    fn param_range(&self, _param: usize) -> std::ops::RangeInclusive<f32> {
+        0.0..=2.0
+    }
 }

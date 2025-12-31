@@ -27,6 +27,9 @@ pub trait Module {
     fn param_name(&self, param: usize) -> String {
         format!("{}", param)
     }
+    fn param_range(&self, _param: usize) -> std::ops::RangeInclusive<f32> {
+        0.0..=1.0
+    }
 
     // Layout
     fn hp(&self) -> usize {

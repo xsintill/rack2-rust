@@ -1,5 +1,10 @@
 use crate::types::{CableAction, DragState, ModuleDragState, RenderContext};
-use eframe::egui::{self, Color32, Stroke};
+// use crate::AppEvent; // Not used
+use egui::{Color32, Stroke};
+// use rack2_plugin_api::Module; // Trait methods used, so it must be in scope if not prelude, but usually available via method call if trait is imported.
+// It seems `module` is passed as `&mut dyn Module`, so we need the trait in scope to call methods?
+// Actually methods on trait objects are available.
+
 use rack2_core::graph::Cable;
 
 pub fn draw_module(
@@ -15,10 +20,8 @@ pub fn draw_module(
     // ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::RED)); // Debug bounds
 
     // Draw Module Background
-    ui.painter()
-        .rect_filled(rect, 3.0, Color32::from_rgb(40, 40, 40));
-    ui.painter()
-        .rect_stroke(rect, 3.0, Stroke::new(1.0, Color32::from_gray(80)));
+    ui.painter().rect_filled(rect, 3.0, Color32::from_rgb(40, 40, 40));
+    ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, Color32::from_gray(80)));
 
     ui.push_id(i, |ui| {
         ui.vertical(|ui| {
@@ -31,8 +34,7 @@ pub fn draw_module(
             );
 
             // Draw Header Background (optional, for visual feedback)
-            ui.painter()
-                .rect_filled(header_rect, 2.0, Color32::from_rgb(60, 60, 60));
+            ui.painter().rect_filled(header_rect, 2.0, Color32::from_rgb(60, 60, 60));
 
             // Draw Header Text
             ui.painter().text(
@@ -67,53 +69,16 @@ pub fn draw_module(
                         ui.label("Parameters:");
                         for p in 0..module.num_params() {
                             let mut val = module.get_param(p);
-                            let range = if module.name() == "SineOsc" {
-                                20.0..=2000.0
-                            } else if module.name() == "LFO" && p == 0 {
-                                0.1..=20.0
-                            } else if module.name() == "ADSR" {
-                                0.0..=2.0
-                            } else if module.name() == "VCF" {
-                                if p == 0 {
-                                    20.0..=5000.0
-                                } else {
-                                    0.0..=1.0
-                                }
-                            } else if module.name() == "Sequencer" {
-                                0.0..=1.0
-                            } else if module.name() == "Distortion" {
-                                if p == 0 {
-                                    0.0..=20.0 // Drive
-                                } else if p == 1 {
-                                    0.0..=1.0 // Mix
-                                } else {
-                                    0.0..=2.0 // Level
-                                }
-                            } else if module.name() == "DR909" {
-                                match module.param_name(p).as_str() {
-                                    "Mix Level" => 0.0..=1.0,
-                                    "Accent Sens" => 0.0..=1.0,
-                                    "Kick Tone" => 30.0..=120.0,
-                                    "Kick Decay" => 0.02..=1.5,
-                                    "Snare Decay" => 0.05..=1.2,
-                                    "Hats Decay" => 0.01..=1.0,
-                                    "Clap Decay" => 0.1..=1.2,
-                                    "Cym Decay" => 0.2..=2.5,
-                                    "Tom Decay" => 0.1..=1.5,
-                                    "Hats Tone" => 5000.0..=12000.0,
-                                    _ => 0.0..=1.0,
-                                }
-                            } else {
-                                0.0..=1.0
-                            };
+                            let range = module.param_range(p);
 
                             let old_val = val;
-                            let response = ui.add(egui::Slider::new(&mut val, range).text(module.param_name(p)));
-                            
+                            let response = ui
+                                .add(egui::Slider::new(&mut val, range).text(module.param_name(p)));
+
                             if response.drag_started() {
                                 *ctx.undo_param_change = Some((i, p, old_val));
                             }
-                            
+
                             if response.changed() {
                                 module.set_param(p, val);
                                 *ctx.is_dirty = true;

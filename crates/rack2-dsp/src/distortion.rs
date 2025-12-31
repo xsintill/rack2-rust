@@ -103,4 +103,13 @@ impl Module for Distortion {
             _ => format!("{}", param),
         }
     }
+
+    fn param_range(&self, param: usize) -> std::ops::RangeInclusive<f32> {
+        match param {
+            0 => 0.0..=20.0, // Drive
+            1 => 0.0..=1.0,  // Mix
+            2 => 0.0..=2.0,  // Level
+            _ => 0.0..=1.0,
+        }
+    }
 }

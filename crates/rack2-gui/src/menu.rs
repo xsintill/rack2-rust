@@ -482,17 +482,16 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
 
             // Randomize
             if ui
-                .add(
-                    Button::new(RichText::new("Randomize").color(Color32::RED))
-                        .wrap(false)
-                        .shortcut_text(
-                            ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::R)),
-                        ),
+                .add_enabled(
+                    enabled,
+                    Button::new("Randomize").wrap(false).shortcut_text(
+                        ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::R)),
+                    ),
                 )
                 .clicked()
             {
-                println!("Randomize clicked");
                 ui.close_menu();
+                app.randomize_selection();
             }
 
             // Disconnect cables

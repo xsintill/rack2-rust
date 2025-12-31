@@ -163,4 +163,12 @@ impl Module for LFO {
             _ => format!("{}", param),
         }
     }
+
+    fn param_range(&self, param: usize) -> std::ops::RangeInclusive<f32> {
+        if param == 0 {
+            0.1..=20.0
+        } else {
+            0.0..=1.0
+        }
+    }
 }

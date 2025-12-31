@@ -678,6 +678,36 @@ impl RackApp {
         self.is_dirty = true;
     }
 
+    pub fn randomize_selection(&mut self) {
+        if self.selected_modules.is_empty() {
+            return;
+        }
+
+        let mut engine = self.engine.lock().unwrap();
+
+        // Save state for undo
+        let patch = engine.to_patch();
+        if let Ok(json) = serde_json::to_string(&patch) {
+            self.undo_manager.push_state(json, "randomize selection".to_string());
+        }
+
+        use rand::Rng;
+        let mut rng = rand::rng();
+
+        for &mod_idx in &self.selected_modules {
+            if let Some(module) = engine.get_module_mut(mod_idx) {
+                for i in 0..module.num_params() {
+                    // Use param_range from Module trait
+                    let range = module.param_range(i);
+                    let val = rng.random_range(range);
+                    module.set_param(i, val);
+                }
+            }
+        }
+        self.status_msg = "Randomized selected modules".to_string();
+        self.is_dirty = true;
+    }
+
     pub fn copy_selection(&self) -> Option<String> {
         let engine = self.engine.lock().unwrap();
         let full_patch = engine.to_patch();
@@ -878,6 +908,16 @@ impl eframe::App for RackApp {
         // Select All (Ctrl+A)
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::A)) {
             self.select_all();
+        }
+
+        // Initialize (Ctrl+I)
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::I)) {
+            self.initialize_selection();
+        }
+
+        // Randomize (Ctrl+R)
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::R)) {
+            self.randomize_selection();
         }
 
         // Deselect (Esc) - Handled below in ScrollArea logic but useful global fallback?
@@ -1855,6 +1895,76 @@ mod tests {
             let module = engine.get_module_mut(0).unwrap();
             // Default SineOsc freq is 440.0
             assert_eq!(module.get_param(0), 440.0);
+        }
+    }
+
+    #[test]
+    fn test_randomize_selection() {
+        // Setup engine
+        let graph = Graph::default();
+        let patch = Patch::default();
+        let engine = Arc::new(Mutex::new(Engine::new(graph, patch)));
+
+        // Add SineOsc
+        {
+            let mut engine = engine.lock().unwrap();
+            let osc = rack2_dsp::osc::SineOsc::new(440.0);
+            engine.register_module(Box::new(osc));
+        }
+
+        let mut app = RackApp {
+            engine: engine.clone(),
+            selected_modules: std::collections::HashSet::new(),
+            status_msg: String::new(),
+            current_path: None,
+            is_dirty: false,
+            app_name: "Test".to_string(),
+            version: "0.0.0".to_string(),
+            _backend: None,
+            _midi_in: None,
+            midi_port_name: String::new(),
+            drag_state: None,
+            module_drag: None,
+            zoom: 1.0,
+            error_message: None,
+            error_open: false,
+            drag_success: false,
+            hovered_port: None,
+            selected_cable: None,
+            port_interaction_active: false,
+            cable_hovered: false,
+            recent_files: Vec::new(),
+            help_open: false,
+            help_title: String::new(),
+            help_text: String::new(),
+            undo_manager: UndoManager::default(),
+            scroll_to_selection: false,
+            selection_drag_start: None,
+        };
+
+        // Select the module
+        app.selected_modules.insert(0);
+
+        // Randomize
+        app.randomize_selection();
+
+        // Verify result
+        {
+            let mut engine = engine.lock().unwrap();
+            let module = engine.get_module_mut(0).unwrap();
+            let val = module.get_param(0);
+            // Range for SineOsc is 20.0..=2000.0
+            assert!(val >= 20.0 && val <= 2000.0);
+            // It is theoretically possible to hit 440.0, but extremely unlikely with f32
+            // We can check if it changed or just check range.
+            // If it stays 440.0, it might mean randomize failed.
+            if (val - 440.0).abs() < f32::EPSILON {
+                // Retry once just in case we got super unlucky
+                app.randomize_selection();
+                let val2 = engine.get_module_mut(0).unwrap().get_param(0);
+                assert!(val2 >= 20.0 && val2 <= 2000.0);
+                assert!((val2 - 440.0).abs() > f32::EPSILON, "Randomize didn't change value");
+            }
         }
     }
 }

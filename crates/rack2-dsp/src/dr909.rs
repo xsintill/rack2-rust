@@ -273,4 +273,20 @@ impl Module for Dr909 {
             _ => format!("{}", p),
         }
     }
+
+    fn param_range(&self, p: usize) -> std::ops::RangeInclusive<f32> {
+        match p {
+            0 => 0.0..=1.0,           // Mix Level
+            1 => 0.0..=1.0,           // Accent Sens
+            2 => 30.0..=120.0,        // Kick Tone
+            3 => 0.02..=1.5,          // Kick Decay
+            4 => 0.05..=1.2,          // Snare Decay
+            5 => 0.01..=1.0,          // Hats Decay
+            6 => 0.1..=1.2,           // Clap Decay
+            7 => 0.2..=2.5,           // Cym Decay
+            8 => 0.1..=1.5,           // Tom Decay
+            9 => 5000.0..=12000.0,    // Hats Tone
+            _ => 0.0..=1.0,
+        }
+    }
 }
