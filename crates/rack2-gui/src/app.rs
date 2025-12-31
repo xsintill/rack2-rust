@@ -116,6 +116,7 @@ pub struct RackApp {
     pub scroll_to_selection: bool,
     pub selection_drag_start: Option<Pos2>,
     pub grid_start_pos: Option<Pos2>,
+    pub pending_zoom_to_fit: bool,
 }
 
 impl RackApp {
@@ -550,6 +551,7 @@ impl RackApp {
             scroll_to_selection: false,
             selection_drag_start: None,
             grid_start_pos: None,
+            pending_zoom_to_fit: false,
         }
     }
 
@@ -1124,8 +1126,8 @@ impl eframe::App for RackApp {
                     if rel_pos.x >= 0.0 && rel_pos.y >= 0.0 {
                         let hp_width = HP_WIDTH * self.zoom;
                         let row_height = ROW_HEIGHT * self.zoom;
-                        let hp = (rel_pos.x / hp_width).floor() as usize;
-                        let row = (rel_pos.y / row_height).floor() as usize;
+                        let hp = (rel_pos.x / hp_width).round().max(0.0) as usize;
+                        let row = (rel_pos.y / row_height).round().max(0.0) as usize;
                         target_pos = Some((row, hp));
                     }
                 }
@@ -1220,8 +1222,6 @@ impl eframe::App for RackApp {
 
         // Apply Zoom locally to Rack, not globally
         let zoom = self.zoom;
-        let hp_width = HP_WIDTH * zoom;
-        let row_height = ROW_HEIGHT * zoom;
 
         // 1. Render Menu Bar
         show_menu_bar(ctx, self);
@@ -1274,6 +1274,52 @@ impl eframe::App for RackApp {
             self.hovered_port = None;
             self.port_interaction_active = false;
 
+            // Zoom to fit logic
+            let mut fit_bounds = None;
+            if self.pending_zoom_to_fit {
+                self.pending_zoom_to_fit = false;
+                if !engine.modules().is_empty() {
+                    let mut min_hp = usize::MAX;
+                    let mut max_hp_end = 0;
+                    let mut min_row = usize::MAX;
+                    let mut max_row_end = 0;
+
+                    for (i, (row, hp)) in engine.module_positions.iter().enumerate() {
+                        if i < engine.modules().len() {
+                            let w = engine.modules()[i].hp();
+                            if *hp < min_hp {
+                                min_hp = *hp;
+                            }
+                            if hp + w > max_hp_end {
+                                max_hp_end = hp + w;
+                            }
+                            if *row < min_row {
+                                min_row = *row;
+                            }
+                            if row + 1 > max_row_end {
+                                max_row_end = row + 1;
+                            }
+                        }
+                    }
+
+                    if min_hp != usize::MAX {
+                        fit_bounds = Some((min_hp, min_row, max_hp_end, max_row_end));
+
+                        // Calculate zoom
+                        let content_w = (max_hp_end - min_hp) as f32 * HP_WIDTH;
+                        let content_h = (max_row_end - min_row) as f32 * ROW_HEIGHT;
+                        let pad_w = 100.0;
+                        let pad_h = 100.0;
+                        let avail = ui.available_size();
+                        if avail.x > 100.0 && avail.y > 100.0 {
+                            let zx = avail.x / (content_w + pad_w);
+                            let zy = avail.y / (content_h + pad_h);
+                            self.zoom = zx.min(zy).clamp(0.25, 2.0);
+                        }
+                    }
+                }
+            }
+
             egui::ScrollArea::both()
                 .enable_scrolling(
                     !ui.input(|i| i.modifiers.ctrl)
@@ -1282,6 +1328,10 @@ impl eframe::App for RackApp {
                 )
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                 .show(ui, |ui| {
+                    // Recalculate unit sizes in case zoom changed
+                    let hp_width = HP_WIDTH * self.zoom;
+                    let row_height = ROW_HEIGHT * self.zoom;
+
                     // Apply zoom to style for this scope
                     ui.style_mut().spacing.item_spacing *= zoom;
                     ui.style_mut().spacing.button_padding *= zoom;
@@ -1296,6 +1346,21 @@ impl eframe::App for RackApp {
 
                     let start_pos = ui.cursor().min;
                     self.grid_start_pos = Some(start_pos);
+
+                    if let Some((min_hp, min_row, max_hp_end, max_row_end)) = fit_bounds {
+                        let rect_min = start_pos
+                            + egui::vec2(min_hp as f32 * hp_width, min_row as f32 * row_height);
+                        let rect_max = start_pos
+                            + egui::vec2(
+                                max_hp_end as f32 * hp_width,
+                                max_row_end as f32 * row_height,
+                            );
+                        ui.scroll_to_rect(
+                            egui::Rect::from_min_max(rect_min, rect_max),
+                            Some(egui::Align::Center),
+                        );
+                    }
+
                     let mut port_locations: HashMap<(usize, bool, usize), Pos2> = HashMap::new();
 
                     // Snapshot cables to avoid borrowing engine inside the loop
@@ -1959,6 +2024,7 @@ impl eframe::App for RackApp {
 mod tests {
     use super::*;
     use rack2_core::patch::Patch;
+    use rack2_dsp::amp::Gain;
 
     #[test]
     fn test_copy_paste_logic() {
@@ -2004,6 +2070,8 @@ mod tests {
             undo_manager: UndoManager::default(),
             scroll_to_selection: false,
             selection_drag_start: None,
+            grid_start_pos: None,
+            pending_zoom_to_fit: false,
         };
 
         // Select Oscillator (0) and Gain (1)
@@ -2020,7 +2088,7 @@ mod tests {
         assert_eq!(patch.cables.len(), 1); // Cable 0->1 should be there. Cable 1->2 should NOT (2 not selected)
 
         // Paste
-        app.paste_from_text(json);
+        app.paste_from_text(json, None);
 
         // Check engine has 3 + 2 = 5 modules
         let engine = engine.lock().unwrap();
@@ -2078,6 +2146,8 @@ mod tests {
             undo_manager: UndoManager::default(),
             scroll_to_selection: false,
             selection_drag_start: None,
+            grid_start_pos: None,
+            pending_zoom_to_fit: false,
         };
 
         // Select Oscillator (0) and Gain (1)
@@ -2169,6 +2239,8 @@ mod tests {
             undo_manager: UndoManager::default(),
             scroll_to_selection: false,
             selection_drag_start: None,
+            grid_start_pos: None,
+            pending_zoom_to_fit: false,
         };
 
         // Select Module A
@@ -2289,6 +2361,8 @@ mod tests {
             undo_manager: UndoManager::default(),
             scroll_to_selection: false,
             selection_drag_start: None,
+            grid_start_pos: None,
+            pending_zoom_to_fit: false,
         };
 
         // Select Middle Module (Gain at index 1)
@@ -2355,6 +2429,8 @@ mod tests {
             undo_manager: UndoManager::default(),
             scroll_to_selection: false,
             selection_drag_start: None,
+            grid_start_pos: None,
+            pending_zoom_to_fit: false,
         };
 
         // Select the module
@@ -2421,6 +2497,8 @@ mod tests {
             undo_manager: UndoManager::default(),
             scroll_to_selection: false,
             selection_drag_start: None,
+            grid_start_pos: None,
+            pending_zoom_to_fit: false,
         };
 
         // Select the module
@@ -2495,6 +2573,8 @@ mod tests {
             undo_manager: UndoManager::default(),
             scroll_to_selection: false,
             selection_drag_start: None,
+            grid_start_pos: None,
+            pending_zoom_to_fit: false,
         };
 
         // Select Middle Module (Gain at index 1)
@@ -2517,5 +2597,102 @@ mod tests {
 
         // Selection should remain
         assert!(!app.selected_modules.is_empty());
+    }
+
+    #[test]
+    fn test_paste_at_target_position() {
+        // Setup engine
+        let graph = Graph::default();
+        let patch = Patch::default();
+        let engine = Arc::new(Mutex::new(Engine::new(graph, patch)));
+
+        // Add 2 modules: A(0,0) and B(0,50) to avoid collision shifts
+        {
+            let mut engine = engine.lock().unwrap();
+            let osc = rack2_dsp::osc::SineOsc::new(440.0);
+            engine.register_module(Box::new(osc));
+            engine.set_module_position(0, 0, 0);
+
+            let gain = Gain::new(1.0);
+            engine.register_module(Box::new(gain));
+            engine.set_module_position(1, 0, 50);
+        }
+
+        let mut app = RackApp {
+            engine: engine.clone(),
+            selected_modules: std::collections::HashSet::new(),
+            status_msg: String::new(),
+            current_path: None,
+            is_dirty: false,
+            app_name: "Test".to_string(),
+            version: "0.0.0".to_string(),
+            _backend: None,
+            _midi_in: None,
+            midi_port_name: String::new(),
+            drag_state: None,
+            module_drag: None,
+            zoom: 1.0,
+            error_message: None,
+            error_open: false,
+            drag_success: false,
+            hovered_port: None,
+            selected_cable: None,
+            port_interaction_active: false,
+            cable_hovered: false,
+            recent_files: Vec::new(),
+            help_open: false,
+            help_title: String::new(),
+            help_text: String::new(),
+            undo_manager: UndoManager::default(),
+            scroll_to_selection: false,
+            selection_drag_start: None,
+            grid_start_pos: None,
+            pending_zoom_to_fit: false,
+        };
+
+        // Select both
+        app.selected_modules.insert(0);
+        app.selected_modules.insert(1);
+
+        // Copy
+        let json = app.copy_selection().expect("Should return JSON");
+
+        // Paste at Target (5, 50)
+        // Original: A(0,0), B(0,50)
+        // Min Row: 0. Min HP: 0.
+        // Rel A: (0,0). Rel B: (0,50).
+        // Target: (5, 50).
+        // New A: (5, 50). New B: (5, 100).
+        app.paste_from_text(json, Some((5, 50)));
+
+        let engine = engine.lock().unwrap();
+        assert_eq!(engine.num_modules(), 4);
+
+        // Check positions of new modules (indices 2 and 3)
+        let full_patch = engine.to_patch();
+        let mut found_a = false;
+        let mut found_b = false;
+
+        println!("Modules after paste:");
+        for i in 0..4 {
+            let (row, hp) = engine.module_positions[i];
+            let kind = &full_patch.modules[i].kind;
+            println!("Module {}: {} at ({}, {})", i, kind, row, hp);
+        }
+
+        for i in 2..4 {
+            let (row, hp) = engine.module_positions[i];
+            let kind = &full_patch.modules[i].kind;
+
+            if row == 5 && hp == 50 && kind == "SineOsc" {
+                found_a = true;
+            }
+            if row == 5 && hp == 100 && kind == "Gain" {
+                found_b = true;
+            }
+        }
+
+        assert!(found_a, "Did not find pasted SineOsc at (5, 50)");
+        assert!(found_b, "Did not find pasted Gain at (5, 100)");
     }
 }

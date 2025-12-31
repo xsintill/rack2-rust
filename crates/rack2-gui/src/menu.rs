@@ -602,16 +602,12 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
 
             // Zoom to fit modules
             if ui
-                .add(
-                    Button::new(RichText::new("Zoom to fit modules").color(Color32::RED))
-                        .wrap(false)
-                        .shortcut_text(
-                            ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::NONE, Key::F4)),
-                        ),
-                )
+                .add(Button::new("Zoom to fit modules").wrap(false).shortcut_text(
+                    ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::NONE, Key::F4)),
+                ))
                 .clicked()
             {
-                println!("Zoom to fit modules clicked");
+                app.pending_zoom_to_fit = true;
                 ui.close_menu();
             }
 
