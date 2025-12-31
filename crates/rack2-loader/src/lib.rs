@@ -17,6 +17,23 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
+pub fn create_module(kind: &str) -> Option<Box<dyn Module + Send>> {
+    match kind {
+        "SineOsc" => Some(Box::new(SineOsc::new(440.0))),
+        "Gain" => Some(Box::new(Gain::new(1.0))),
+        "VCF" => Some(Box::new(VCF::new())),
+        "ADSR" => Some(Box::new(ADSR::new())),
+        "VCA" => Some(Box::new(VCA::new())),
+        "LFO" => Some(Box::new(LFO::new())),
+        "Sequencer" => Some(Box::new(Sequencer::new())),
+        "MidiInput" => Some(Box::new(MidiInput::new())),
+        "AudioOutput" => Some(Box::new(AudioOutput::new())),
+        "Distortion" => Some(Box::new(Distortion::new())),
+        "DR909" => Some(Box::new(Dr909::new())),
+        _ => None,
+    }
+}
+
 pub fn load_from_json_offset(
     json: &str,
     engine: &mut Engine,
@@ -28,26 +45,8 @@ pub fn load_from_json_offset(
     let mut id_map: HashMap<u32, usize> = HashMap::new();
 
     for mod_def in &patch.modules {
-        let mut module: Box<dyn Module + Send> = match mod_def.kind.as_str() {
-            "SineOsc" => {
-                let freq = mod_def.params.get("Freq").copied().unwrap_or(440.0);
-                Box::new(SineOsc::new(freq))
-            }
-            "Gain" => {
-                let level = mod_def.params.get("Level").copied().unwrap_or(1.0);
-                Box::new(Gain::new(level))
-            }
-            "VCF" => Box::new(VCF::new()),
-            "ADSR" => Box::new(ADSR::new()),
-            "VCA" => Box::new(VCA::new()),
-            "LFO" => Box::new(LFO::new()),
-            "Sequencer" => Box::new(Sequencer::new()),
-            "MidiInput" => Box::new(MidiInput::new()),
-            "AudioOutput" => Box::new(AudioOutput::new()),
-            "Distortion" => Box::new(Distortion::new()),
-            "DR909" => Box::new(Dr909::new()),
-            _ => return Err(format!("Unknown module type: {}", mod_def.kind)),
-        };
+        let mut module = create_module(&mod_def.kind)
+            .ok_or_else(|| format!("Unknown module type: {}", mod_def.kind))?;
 
         // Apply parameters
         for (name, val) in &mod_def.params {

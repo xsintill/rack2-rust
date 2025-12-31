@@ -316,8 +316,6 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
                 }
             }
 
-
-
             ui.separator();
 
             // Quit
@@ -450,9 +448,11 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
             }
 
             // Initialize
+            let enabled = !app.selected_modules.is_empty();
             if ui
-                .add(
-                    Button::new(RichText::new("Initialize").color(Color32::RED))
+                .add_enabled(
+                    enabled,
+                    Button::new("Initialize")
                         .wrap(false)
                         .shortcut_text(
                             ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::I)),
@@ -460,8 +460,8 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
                 )
                 .clicked()
             {
-                println!("Initialize clicked");
                 ui.close_menu();
+                app.initialize_selection();
             }
 
             // Randomize

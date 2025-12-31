@@ -650,6 +650,34 @@ impl RackApp {
         self.is_dirty = true;
     }
 
+    pub fn initialize_selection(&mut self) {
+        if self.selected_modules.is_empty() {
+            return;
+        }
+
+        let mut engine = self.engine.lock().unwrap();
+
+        // Save state for undo
+        let patch = engine.to_patch();
+        if let Ok(json) = serde_json::to_string(&patch) {
+            self.undo_manager.push_state(json, "initialize selection".to_string());
+        }
+
+        for &mod_idx in &self.selected_modules {
+            if let Some(module) = engine.get_module_mut(mod_idx) {
+                let name = module.name();
+                if let Some(default_module) = rack2_loader::create_module(name) {
+                    for i in 0..module.num_params() {
+                        let val = default_module.get_param(i);
+                        module.set_param(i, val);
+                    }
+                }
+            }
+        }
+        self.status_msg = "Initialized selected modules".to_string();
+        self.is_dirty = true;
+    }
+
     pub fn copy_selection(&self) -> Option<String> {
         let engine = self.engine.lock().unwrap();
         let full_patch = engine.to_patch();
@@ -1762,5 +1790,71 @@ mod tests {
 
         // Selection should be empty
         assert!(app.selected_modules.is_empty());
+    }
+
+    #[test]
+    fn test_initialize_selection() {
+        // Setup engine
+        let graph = Graph::default();
+        let patch = Patch::default();
+        let engine = Arc::new(Mutex::new(Engine::new(graph, patch)));
+
+        // Add SineOsc with non-default param
+        {
+            let mut engine = engine.lock().unwrap();
+            let osc = rack2_dsp::osc::SineOsc::new(880.0);
+            engine.register_module(Box::new(osc));
+        }
+
+        let mut app = RackApp {
+            engine: engine.clone(),
+            selected_modules: std::collections::HashSet::new(),
+            status_msg: String::new(),
+            current_path: None,
+            is_dirty: false,
+            app_name: "Test".to_string(),
+            version: "0.0.0".to_string(),
+            _backend: None,
+            _midi_in: None,
+            midi_port_name: String::new(),
+            drag_state: None,
+            module_drag: None,
+            zoom: 1.0,
+            error_message: None,
+            error_open: false,
+            drag_success: false,
+            hovered_port: None,
+            selected_cable: None,
+            port_interaction_active: false,
+            cable_hovered: false,
+            recent_files: Vec::new(),
+            help_open: false,
+            help_title: String::new(),
+            help_text: String::new(),
+            undo_manager: UndoManager::default(),
+            scroll_to_selection: false,
+            selection_drag_start: None,
+        };
+
+        // Select the module
+        app.selected_modules.insert(0);
+
+        // Verify initial state
+        {
+            let mut engine = engine.lock().unwrap();
+            let module = engine.get_module_mut(0).unwrap();
+            assert_eq!(module.get_param(0), 880.0);
+        }
+
+        // Initialize
+        app.initialize_selection();
+
+        // Verify result
+        {
+            let mut engine = engine.lock().unwrap();
+            let module = engine.get_module_mut(0).unwrap();
+            // Default SineOsc freq is 440.0
+            assert_eq!(module.get_param(0), 440.0);
+        }
     }
 }
