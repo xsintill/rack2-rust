@@ -114,6 +114,7 @@ pub struct RackApp {
     pub undo_manager: UndoManager,
     pub selected_modules: std::collections::HashSet<usize>,
     pub scroll_to_selection: bool,
+    pub selection_drag_start: Option<Pos2>,
 }
 
 impl RackApp {
@@ -544,6 +545,7 @@ impl RackApp {
             undo_manager: UndoManager::default(),
             selected_modules: std::collections::HashSet::new(),
             scroll_to_selection: false,
+            selection_drag_start: None,
         }
     }
 
@@ -1109,13 +1111,25 @@ impl eframe::App for RackApp {
                     let content_width = (max_hp as f32 * hp_width).max(800.0) + 100.0;
                     let content_height = ((max_row + 1) as f32 * row_height).max(600.0) + 200.0;
 
-                    ui.allocate_rect(
+                    let bg_response = ui.allocate_rect(
                         egui::Rect::from_min_size(
                             start_pos,
                             egui::vec2(content_width, content_height),
                         ),
-                        egui::Sense::hover(),
+                        egui::Sense::click_and_drag(),
                     );
+
+                    // Background Click - Clear Selection
+                    if bg_response.clicked() {
+                        self.selected_modules.clear();
+                    }
+
+                    // Background Drag - Selection Rectangle
+                    if bg_response.drag_started() {
+                        if let Some(pos) = bg_response.interact_pointer_pos() {
+                            self.selection_drag_start = Some(pos);
+                        }
+                    }
 
                     let dragged_idx = self.module_drag.as_ref().map(|d| d.index);
                     let mut undo_param_change = None;
@@ -1172,17 +1186,11 @@ impl eframe::App for RackApp {
 
                                     if !obscured && rect.contains(pos) {
                                         let modifiers = ui.input(|inp| inp.modifiers);
-                                        if modifiers.ctrl || modifiers.shift {
+                                        if modifiers.shift || modifiers.ctrl {
                                             // Toggle selection
                                             if self.selected_modules.contains(&i) {
                                                 self.selected_modules.remove(&i);
                                             } else {
-                                                self.selected_modules.insert(i);
-                                            }
-                                        } else {
-                                            // Exclusive select
-                                            if !self.selected_modules.contains(&i) {
-                                                self.selected_modules.clear();
                                                 self.selected_modules.insert(i);
                                             }
                                         }
@@ -1515,6 +1523,66 @@ impl eframe::App for RackApp {
                         }
                     }
 
+                    // Handle Selection Rect
+                    if let Some(start) = self.selection_drag_start {
+                        let current = ui.input(|i| i.pointer.hover_pos()).unwrap_or(start);
+                        let selection_rect = egui::Rect::from_two_pos(start, current);
+
+                        // Draw selection rect
+                        ui.painter().rect_stroke(
+                            selection_rect,
+                            0.0,
+                            egui::Stroke::new(
+                                1.0,
+                                Color32::from_rgba_unmultiplied(0, 255, 255, 100),
+                            ),
+                        );
+                        ui.painter().rect_filled(
+                            selection_rect,
+                            0.0,
+                            Color32::from_rgba_unmultiplied(0, 255, 255, 20),
+                        );
+
+                        // Commit selection on release
+                        if ui.input(|i| i.pointer.any_released()) {
+                            self.selection_drag_start = None;
+
+                            // Find modules in rect
+                            let mut new_selection = std::collections::HashSet::new();
+
+                            for (i, (row, hp)) in visual_positions.iter().enumerate() {
+                                if i < engine.modules().len() {
+                                    let module = &engine.modules()[i];
+                                    let width = module.hp() as f32 * hp_width;
+                                    let height = row_height - 10.0;
+                                    let mod_pos = start_pos
+                                        + egui::vec2(
+                                            *hp as f32 * hp_width,
+                                            *row as f32 * row_height,
+                                        );
+                                    let mod_rect = egui::Rect::from_min_size(
+                                        mod_pos,
+                                        egui::vec2(width, height),
+                                    );
+
+                                    if selection_rect.intersects(mod_rect) {
+                                        new_selection.insert(i);
+                                    }
+                                }
+                            }
+
+                            // Modifiers behavior
+                            let modifiers = ui.input(|i| i.modifiers);
+                            if modifiers.shift {
+                                // Add to selection
+                                self.selected_modules.extend(new_selection);
+                            } else {
+                                // Replace selection
+                                self.selected_modules = new_selection;
+                            }
+                        }
+                    }
+
                     // Handle Scroll to Selection
                     if self.scroll_to_selection {
                         let mut min_pos = egui::Pos2::new(f32::MAX, f32::MAX);
@@ -1596,6 +1664,7 @@ mod tests {
             help_text: String::new(),
             undo_manager: UndoManager::default(),
             scroll_to_selection: false,
+            selection_drag_start: None,
         };
 
         // Select Oscillator (0) and Gain (1)
@@ -1670,6 +1739,7 @@ mod tests {
             help_text: String::new(),
             undo_manager: UndoManager::default(),
             scroll_to_selection: false,
+            selection_drag_start: None,
         };
 
         // Select Middle Module (Gain at index 1)
