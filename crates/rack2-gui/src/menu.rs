@@ -589,15 +589,53 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
                 ui.label(RichText::new("Auto").color(Color32::RED));
             });
 
-            // Zoom bar (Placeholder for custom drawing)
-            let (rect, _resp) = ui.allocate_at_least(egui::vec2(0.0, 20.0), egui::Sense::hover());
-            ui.painter().rect_filled(rect, 0.0, egui::Color32::from_gray(60));
+            // Zoom
+            let zoom_range_log = 2.0f32; // log2(4.0)
+            let min_zoom_log = -2.0f32; // log2(0.25)
+            let total_range = zoom_range_log - min_zoom_log;
+
+            let current_log = app.zoom.log2();
+            let t = (current_log - min_zoom_log) / total_range;
+
+            let (rect, response) = ui.allocate_at_least(
+                egui::vec2(ui.available_width(), 20.0),
+                egui::Sense::click_and_drag(),
+            );
+
+            if response.double_clicked() {
+                app.zoom = 1.0;
+            } else if response.dragged() {
+                let delta = response.drag_delta().x / rect.width();
+                let new_t = (t + delta).clamp(0.0, 1.0);
+                let new_log = min_zoom_log + new_t * total_range;
+                app.zoom = 2.0f32.powf(new_log);
+            }
+
+            // Draw
+            ui.painter().rect(
+                rect,
+                egui::Rounding::same(3.0),
+                egui::Color32::from_gray(40),
+                egui::Stroke::NONE,
+            );
+
+            let fill_rect = egui::Rect::from_min_size(
+                rect.min,
+                egui::vec2(rect.width() * t.clamp(0.0, 1.0), rect.height()),
+            );
+            ui.painter().rect(
+                fill_rect,
+                egui::Rounding::same(3.0),
+                egui::Color32::from_rgb(0, 100, 200), // Slightly blueish fill
+                egui::Stroke::NONE,
+            );
+
             ui.painter().text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
-                "Zoom: 42%",
+                format!("Zoom: {:.0}%", app.zoom * 100.0),
                 egui::FontId::proportional(14.0),
-                egui::Color32::RED,
+                egui::Color32::WHITE,
             );
 
             // Zoom to fit modules
