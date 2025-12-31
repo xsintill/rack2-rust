@@ -456,7 +456,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
                 ui.close_menu();
                 if let Ok(mut clipboard) = arboard::Clipboard::new() {
                     if let Ok(text) = clipboard.get_text() {
-                        app.paste_from_text(text);
+                        app.paste_from_text(text, None);
                     } else {
                         app.status_msg = "Clipboard empty or not text".to_string();
                     }
@@ -524,33 +524,30 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
 
             // Duplicate
             if ui
-                .add(
-                    Button::new(RichText::new("Duplicate").color(Color32::RED))
-                        .wrap(false)
-                        .shortcut_text(
-                            ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::D)),
-                        ),
+                .add_enabled(
+                    enabled,
+                    Button::new("Duplicate").wrap(false).shortcut_text(
+                        ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::D)),
+                    ),
                 )
                 .clicked()
             {
-                println!("Duplicate clicked");
                 ui.close_menu();
+                app.duplicate_selection(false);
             }
 
             // with cables (Ctrl+Shift+D)
             if ui
-                .add(
-                    Button::new(RichText::new("   └ with cables").color(Color32::RED))
-                        .wrap(false)
-                        .shortcut_text(ctx.format_shortcut(&KeyboardShortcut::new(
-                            Modifiers::CTRL | Modifiers::SHIFT,
-                            Key::D,
-                        ))),
+                .add_enabled(
+                    enabled,
+                    Button::new("   └ with cables").wrap(false).shortcut_text(ctx.format_shortcut(
+                        &KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::D),
+                    )),
                 )
                 .clicked()
             {
-                println!("Duplicate with cables clicked");
                 ui.close_menu();
+                app.duplicate_selection(true);
             }
 
             // Delete

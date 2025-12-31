@@ -115,6 +115,7 @@ pub struct RackApp {
     pub selected_modules: std::collections::HashSet<usize>,
     pub scroll_to_selection: bool,
     pub selection_drag_start: Option<Pos2>,
+    pub grid_start_pos: Option<Pos2>,
 }
 
 impl RackApp {
@@ -208,7 +209,8 @@ impl RackApp {
     }
 
     pub fn import_selection(&mut self, path: PathBuf) {
-        let mut engine = self.engine.lock().unwrap();
+        let engine_arc = self.engine.clone();
+        let mut engine = engine_arc.lock().unwrap();
 
         if let Ok(content) = fs::read_to_string(&path) {
             // Find max row/hp currently in use to avoid overlap
@@ -327,7 +329,8 @@ impl RackApp {
         }
 
         // 3. Calculate target position
-        let mut engine = self.engine.lock().unwrap();
+        let engine_arc = self.engine.clone();
+        let mut engine = engine_arc.lock().unwrap();
         let num_modules_before = engine.num_modules();
 
         let mut max_row = 0;
@@ -546,6 +549,7 @@ impl RackApp {
             selected_modules: std::collections::HashSet::new(),
             scroll_to_selection: false,
             selection_drag_start: None,
+            grid_start_pos: None,
         }
     }
 
@@ -742,78 +746,203 @@ impl RackApp {
         serde_json::to_string_pretty(&selection_patch).ok()
     }
 
-    pub fn paste_from_text(&mut self, text: String) {
-        // 1. Deserialize
-        let mut patch: Patch = match serde_json::from_str(&text) {
-            Ok(p) => p,
-            Err(_) => {
-                self.status_msg = "Clipboard does not contain valid patch data".to_string();
-                return;
-            }
-        };
+    pub fn duplicate_selection(&mut self, with_cables: bool) {
+        let engine_arc = self.engine.clone();
+        let mut engine = engine_arc.lock().unwrap();
+        let full_patch = engine.to_patch();
+        // Keep engine locked for paste_with_engine
 
-        if patch.modules.is_empty() {
-            self.status_msg = "Clipboard patch is empty".to_string();
+        if self.selected_modules.is_empty() {
+            self.status_msg = "No modules selected".to_string();
             return;
         }
 
-        // 2. Normalize positions (find min row/hp)
-        let mut min_row = usize::MAX;
-        let mut min_hp = usize::MAX;
+        let mut modules = Vec::new();
+        let mut cables = Vec::new();
 
-        for m in &patch.modules {
-            if m.row < min_row {
-                min_row = m.row;
-            }
-            if m.position < min_hp {
-                min_hp = m.position;
+        // 1. Collect selected modules
+        for module_def in full_patch.modules {
+            if self.selected_modules.contains(&(module_def.id as usize)) {
+                modules.push(module_def);
             }
         }
 
-        // Avoid underflow if empty (checked above)
-        for m in &mut patch.modules {
-            m.row = m.row.saturating_sub(min_row);
-            m.position = m.position.saturating_sub(min_hp);
-        }
+        // 2. Collect cables if requested
+        if with_cables {
+            for cable in full_patch.cables {
+                let src_selected = self.selected_modules.contains(&(cable.from_module as usize));
+                let dst_selected = self.selected_modules.contains(&(cable.to_module as usize));
 
-        // 3. Calculate target position
-        let mut engine = self.engine.lock().unwrap();
-        let num_modules_before = engine.num_modules();
-
-        let mut max_row = 0;
-        let mut max_height_in_last_row = 0;
-
-        // Find bottom-most module
-        for (_, (r, _)) in engine.module_positions.iter().enumerate() {
-            if *r > max_row {
-                max_row = *r;
-                max_height_in_last_row = 1; // Default height
-            } else if *r == max_row {
-                max_height_in_last_row = 1;
-            }
-        }
-
-        let start_row =
-            if engine.modules().is_empty() { 0 } else { max_row + max_height_in_last_row + 1 };
-
-        // 4. Serialize back to string for loader
-        if let Ok(json) = serde_json::to_string(&patch) {
-            if let Ok(_) = rack2_loader::load_from_json_offset(&json, &mut *engine, start_row, 0) {
-                let num_modules_after = engine.num_modules();
-                self.selected_modules.clear();
-                for i in num_modules_before..num_modules_after {
-                    self.selected_modules.insert(i);
+                if src_selected && dst_selected {
+                    cables.push(cable);
                 }
-                self.status_msg = "Pasted selection".to_string();
-                self.is_dirty = true;
+            }
+        }
+
+        let selection_patch = Patch { name: "Selection".to_string(), modules, cables };
+
+        if let Ok(json) = serde_json::to_string(&selection_patch) {
+            self.paste_with_engine(&mut engine, json, None);
+            if with_cables {
+                self.status_msg = "Duplicated with cables".to_string();
             } else {
-                self.status_msg = "Failed to load pasted patch".to_string();
+                self.status_msg = "Duplicated".to_string();
             }
         }
     }
 
+    pub fn paste_from_text(&mut self, text: String, target_pos: Option<(usize, usize)>) {
+        let engine_arc = self.engine.clone();
+        let mut engine = engine_arc.lock().unwrap();
+        self.paste_with_engine(&mut engine, text, target_pos);
+    }
+
+    pub fn paste_with_engine(
+        &mut self,
+        engine: &mut Engine,
+        text: String,
+        target_pos: Option<(usize, usize)>,
+    ) {
+        // 1. Deserialize to check validity
+        if let Ok(patch) = serde_json::from_str::<Patch>(&text) {
+            if patch.modules.is_empty() {
+                self.status_msg = "Clipboard patch is empty".to_string();
+                return;
+            }
+        } else {
+            self.status_msg = "Clipboard does not contain valid patch data".to_string();
+            return;
+        }
+
+        let num_modules_before = engine.num_modules();
+
+        // 3. Load modules at a temporary, far-away location (Row 10000)
+        // This allows us to instantiate them, get their widths, and determine layout
+        // without disturbing the existing modules or triggering collision shifts prematurely.
+        if let Ok(_) = rack2_loader::load_from_json_offset(&text, engine, 10000, 0) {
+            let num_modules_after = engine.num_modules();
+
+            // 4. Collect info about new modules
+            // We need to know their "original" intended positions (subtracting the 10000 offset)
+            struct NewModuleInfo {
+                index: usize,
+                original_row: usize,
+                original_hp: usize,
+                width: usize,
+            }
+
+            let mut new_modules = Vec::new();
+            let mut min_row = usize::MAX;
+            let mut min_hp = usize::MAX;
+
+            for i in num_modules_before..num_modules_after {
+                let (r, hp) = engine.module_positions[i];
+                let width = engine.modules()[i].hp();
+                // Recover original row
+                let original_row = r.saturating_sub(10000);
+
+                if original_row < min_row {
+                    min_row = original_row;
+                }
+                if hp < min_hp {
+                    min_hp = hp;
+                }
+
+                new_modules.push(NewModuleInfo { index: i, original_row, original_hp: hp, width });
+            }
+
+            // 5. Find valid placement
+            if let Some((target_row, target_hp)) = target_pos {
+                // MOUSE PASTE: Shift to target position
+                for new_mod in &new_modules {
+                    let rel_row = new_mod.original_row.saturating_sub(min_row);
+                    let rel_hp = new_mod.original_hp.saturating_sub(min_hp);
+
+                    let final_row = target_row + rel_row;
+                    let final_hp = target_hp + rel_hp;
+
+                    engine.set_module_position(new_mod.index, final_row, final_hp);
+                }
+            } else {
+                // DUPLICATE / AUTO PASTE
+                let mut hp_shift = 0;
+                let mut valid = false;
+
+                // Safety limit
+                while !valid && hp_shift < 10000 {
+                    valid = true;
+                    let mut max_collision_end = 0;
+
+                    for new_mod in &new_modules {
+                        let target_row = new_mod.original_row;
+                        let target_hp = new_mod.original_hp + hp_shift;
+                        let target_width = new_mod.width;
+
+                        // Check against OLD modules
+                        for old_idx in 0..num_modules_before {
+                            let (old_row, old_hp) = engine.module_positions[old_idx];
+
+                            if old_row == target_row {
+                                let old_width = engine.modules()[old_idx].hp();
+
+                                // Interval intersection: [start1, end1) vs [start2, end2)
+                                let start1 = target_hp;
+                                let end1 = target_hp + target_width;
+                                let start2 = old_hp;
+                                let end2 = old_hp + old_width;
+
+                                if start1 < end2 && start2 < end1 {
+                                    // Collision
+                                    valid = false;
+                                    // We need to shift so that start1 >= end2
+                                    // original_hp + new_shift >= end2
+                                    // new_shift >= end2 - original_hp
+                                    let needed_shift = end2.saturating_sub(new_mod.original_hp);
+                                    if needed_shift > max_collision_end {
+                                        max_collision_end = needed_shift;
+                                    }
+                                }
+                            }
+                        }
+                        if !valid {
+                            break;
+                        }
+                    }
+
+                    if !valid {
+                        if max_collision_end > hp_shift {
+                            hp_shift = max_collision_end;
+                        } else {
+                            hp_shift += 1;
+                        }
+                    }
+                }
+
+                // Move modules to final positions
+                for new_mod in &new_modules {
+                    engine.set_module_position(
+                        new_mod.index,
+                        new_mod.original_row,
+                        new_mod.original_hp + hp_shift,
+                    );
+                }
+            }
+
+            // 7. Update Selection
+            self.selected_modules.clear();
+            for i in num_modules_before..num_modules_after {
+                self.selected_modules.insert(i);
+            }
+            self.status_msg = "Pasted selection".to_string();
+            self.is_dirty = true;
+        } else {
+            self.status_msg = "Failed to load pasted patch".to_string();
+        }
+    }
+
     pub fn clear_cables(&mut self) {
-        let mut engine = self.engine.lock().unwrap();
+        let engine_arc = self.engine.clone();
+        let mut engine = engine_arc.lock().unwrap();
         if engine.cables().is_empty() {
             return;
         }
@@ -830,7 +959,8 @@ impl RackApp {
     }
 
     pub fn disconnect_selection(&mut self) {
-        let mut engine = self.engine.lock().unwrap();
+        let engine_arc = self.engine.clone();
+        let mut engine = engine_arc.lock().unwrap();
         if self.selected_modules.is_empty() {
             return;
         }
@@ -940,32 +1070,79 @@ impl eframe::App for RackApp {
             }
         }
 
-        // Paste (Ctrl+V) - Check for both Key and Event::Paste
+        // Paste (Ctrl+V)
         let paste_shortcut = ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::V));
-        let paste_text = ctx.input_mut(|i| {
-            let mut found = None;
-            i.events.retain(|e| {
-                if let egui::Event::Paste(text) = e {
-                    found = Some(text.clone());
-                    return false;
-                }
-                true
-            });
-            found
-        });
+        let paste_event =
+            ctx.input_mut(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
 
-        if let Some(text) = paste_text {
-            self.paste_from_text(text);
-        } else if paste_shortcut {
+        let mut clipboard_text = None;
+
+        if paste_event {
+            ctx.input_mut(|i| {
+                let events = i.events.clone();
+                i.events.retain(|e| !matches!(e, egui::Event::Paste(_)));
+                for event in events {
+                    if let egui::Event::Paste(text) = event {
+                        clipboard_text = Some(text);
+                        break;
+                    }
+                }
+            });
+        }
+
+        if paste_shortcut && clipboard_text.is_none() {
             if let Ok(mut clipboard) = arboard::Clipboard::new() {
                 if let Ok(text) = clipboard.get_text() {
-                    self.paste_from_text(text);
-                } else {
-                    self.status_msg = "Clipboard empty or not text".to_string();
+                    clipboard_text = Some(text);
                 }
-            } else {
-                self.status_msg = "Failed to access clipboard".to_string();
             }
+        }
+
+        if let Some(text) = clipboard_text {
+            let mut target_pos = None;
+            if let Some(mouse_pos) = ctx.input(|i| i.pointer.hover_pos()) {
+                if let Some(start_pos) = self.grid_start_pos {
+                    let rel_pos = mouse_pos - start_pos;
+                    // Only paste at mouse if within reasonable bounds (e.g. not negative)
+                    // Although rel_pos can be negative if scrolled, but we usually want to paste IN the rack.
+                    // But start_pos is top-left of CONTENT.
+                    // If we are scrolled down, start_pos is effectively moved up.
+                    // Wait, start_pos = ui.cursor().min inside ScrollArea.
+                    // If I scroll down, content moves UP relative to viewport.
+                    // ui.cursor().min should be consistent relative to content?
+                    // No, ui.cursor().min is screen coordinate of where content starts.
+                    // If I scroll down, the top of content is off-screen (negative relative to viewport?).
+                    // No, egui handles scrolling by clip rect. The painter coordinates are shifted?
+                    // Let's verify start_pos behavior.
+                    // In `draw_module`, `pos = start_pos + vec2(hp*w, row*h)`.
+                    // And `ui.painter().rect_filled` uses this `pos`.
+                    // So `start_pos` is the screen coordinate of (0,0) of the rack.
+                    // So `mouse_pos - start_pos` IS the vector from (0,0) of rack to mouse.
+                    // So `rel_pos.x` and `rel_pos.y` should be correct.
+
+                    // We accept negative if the rack extends to negative? No, rack starts at 0,0.
+                    if rel_pos.x >= 0.0 && rel_pos.y >= 0.0 {
+                        let hp_width = HP_WIDTH * self.zoom;
+                        let row_height = ROW_HEIGHT * self.zoom;
+                        let hp = (rel_pos.x / hp_width).floor() as usize;
+                        let row = (rel_pos.y / row_height).floor() as usize;
+                        target_pos = Some((row, hp));
+                    }
+                }
+            }
+            self.paste_from_text(text, target_pos);
+        }
+
+        // Duplicate with cables (Ctrl+Shift+D) - Check this BEFORE Ctrl+D
+        if ctx.input_mut(|i| {
+            i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::D)
+        }) {
+            self.duplicate_selection(true);
+        }
+
+        // Duplicate (Ctrl+D)
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::D)) {
+            self.duplicate_selection(false);
         }
 
         // Delete (Delete or Backspace)
@@ -1118,6 +1295,7 @@ impl eframe::App for RackApp {
                     }
 
                     let start_pos = ui.cursor().min;
+                    self.grid_start_pos = Some(start_pos);
                     let mut port_locations: HashMap<(usize, bool, usize), Pos2> = HashMap::new();
 
                     // Snapshot cables to avoid borrowing engine inside the loop
@@ -1857,6 +2035,216 @@ mod tests {
         assert_eq!(app.selected_modules.len(), 2);
         assert!(app.selected_modules.contains(&3));
         assert!(app.selected_modules.contains(&4));
+    }
+
+    #[test]
+    fn test_duplicate_selection() {
+        // Setup engine
+        let graph = Graph::default();
+        let patch = Patch::default();
+        let engine = Arc::new(Mutex::new(Engine::new(graph, patch)));
+
+        // Add 3 modules: Osc(0), Gain(1), Out(2)
+        {
+            let mut engine = engine.lock().unwrap();
+            rack2_loader::load_default_patch(&mut engine).unwrap();
+        }
+
+        let mut app = RackApp {
+            engine: engine.clone(),
+            selected_modules: std::collections::HashSet::new(),
+            status_msg: String::new(),
+            current_path: None,
+            is_dirty: false,
+            app_name: "Test".to_string(),
+            version: "0.0.0".to_string(),
+            _backend: None,
+            _midi_in: None,
+            midi_port_name: String::new(),
+            drag_state: None,
+            module_drag: None,
+            zoom: 1.0,
+            error_message: None,
+            error_open: false,
+            drag_success: false,
+            hovered_port: None,
+            selected_cable: None,
+            port_interaction_active: false,
+            cable_hovered: false,
+            recent_files: Vec::new(),
+            help_open: false,
+            help_title: String::new(),
+            help_text: String::new(),
+            undo_manager: UndoManager::default(),
+            scroll_to_selection: false,
+            selection_drag_start: None,
+        };
+
+        // Select Oscillator (0) and Gain (1)
+        app.selected_modules.insert(0);
+        app.selected_modules.insert(1);
+
+        // Duplicate WITHOUT cables
+        app.duplicate_selection(false);
+
+        let engine_guard = engine.lock().unwrap();
+        // Should have 3 original + 2 duplicated = 5 modules
+        assert_eq!(engine_guard.num_modules(), 5);
+
+        let full_patch = engine_guard.to_patch();
+        // Original cables: 2 (0->1, 1->2)
+        // Duplicated cables: 0 (since with_cables=false)
+        assert_eq!(full_patch.cables.len(), 2);
+
+        // New modules should be 3 and 4
+        // 3 should be Osc, 4 should be Gain
+        assert_eq!(full_patch.modules[3].kind, "SineOsc");
+        assert_eq!(full_patch.modules[4].kind, "Gain");
+
+        drop(engine_guard);
+
+        // Test WITH cables
+        // Select original modules again (0 and 1) - duplicate_selection selects the NEW ones, so we reset selection
+        app.selected_modules.clear();
+        app.selected_modules.insert(0);
+        app.selected_modules.insert(1);
+
+        app.duplicate_selection(true);
+
+        let engine_guard = engine.lock().unwrap();
+        // Should have 5 + 2 = 7 modules
+        assert_eq!(engine_guard.num_modules(), 7);
+
+        let full_patch = engine_guard.to_patch();
+        // Previous cables: 2.
+        // New duplicate (0->1) should be copied.
+        // So total 3 cables.
+        assert_eq!(full_patch.cables.len(), 3);
+    }
+
+    #[test]
+    fn test_duplicate_positioning() {
+        // Setup engine
+        let graph = Graph::default();
+        let patch = Patch::default();
+        let engine = Arc::new(Mutex::new(Engine::new(graph, patch)));
+
+        // 1. Add Module A (SineOsc) at HP 0, Width approx 10 (SineOsc is usually 10HP?)
+        // Let's check SineOsc width. It is usually 10 or similar.
+        // We can check it after loading.
+        {
+            let mut engine = engine.lock().unwrap();
+            let osc = rack2_dsp::osc::SineOsc::new(440.0);
+            // Register at 0, 0
+            engine.register_module(Box::new(osc));
+            // Ensure position is 0, 0
+            engine.set_module_position(0, 0, 0);
+        }
+
+        let mut app = RackApp {
+            engine: engine.clone(),
+            selected_modules: std::collections::HashSet::new(),
+            status_msg: String::new(),
+            current_path: None,
+            is_dirty: false,
+            app_name: "Test".to_string(),
+            version: "0.0.0".to_string(),
+            _backend: None,
+            _midi_in: None,
+            midi_port_name: String::new(),
+            drag_state: None,
+            module_drag: None,
+            zoom: 1.0,
+            error_message: None,
+            error_open: false,
+            drag_success: false,
+            hovered_port: None,
+            selected_cable: None,
+            port_interaction_active: false,
+            cable_hovered: false,
+            recent_files: Vec::new(),
+            help_open: false,
+            help_title: String::new(),
+            help_text: String::new(),
+            undo_manager: UndoManager::default(),
+            scroll_to_selection: false,
+            selection_drag_start: None,
+        };
+
+        // Select Module A
+        app.selected_modules.insert(0);
+
+        // Duplicate A -> B
+        app.duplicate_selection(false);
+
+        {
+            let engine = engine.lock().unwrap();
+            assert_eq!(engine.num_modules(), 2);
+            let width_a = engine.modules()[0].hp();
+            let (row_b, hp_b) = engine.module_positions[1];
+
+            // Should be on same row
+            assert_eq!(row_b, 0);
+            // Should be exactly after A
+            assert_eq!(hp_b, width_a);
+        }
+
+        // Now we have A (0..W) and B (W..2W).
+        // Let's move B to create a gap of 5 HP.
+        // A is at 0. Width e.g. 10.
+        // Move B to 25.
+        // Gap is [10, 25). Size 15.
+        // If we duplicate A (size 10), it should fit at 10.
+
+        {
+            let mut engine = engine.lock().unwrap();
+            let width = engine.modules()[0].hp();
+            // Move B
+            engine.set_module_position(1, 0, width + 15);
+        }
+
+        // Select A again (0)
+        app.selected_modules.clear();
+        app.selected_modules.insert(0);
+
+        // Duplicate A -> C
+        app.duplicate_selection(false);
+
+        {
+            let engine = engine.lock().unwrap();
+            assert_eq!(engine.num_modules(), 3);
+            let width = engine.modules()[0].hp();
+
+            // C is index 2.
+            let (row_c, hp_c) = engine.module_positions[2];
+
+            assert_eq!(row_c, 0);
+            // Should fit in the gap at `width`
+            assert_eq!(hp_c, width);
+        }
+
+        // Now we have A(0), C(10), Gap(5), B(25). (Assuming width 10)
+        // A: 0..10. C: 10..20. B: 25..35.
+        // Gap is 20..25 (5 HP).
+        // Duplicate A (width 10). Should NOT fit in gap.
+        // Should go after B (at 35).
+
+        app.selected_modules.clear();
+        app.selected_modules.insert(0);
+        app.duplicate_selection(false);
+
+        {
+            let engine = engine.lock().unwrap();
+            assert_eq!(engine.num_modules(), 4);
+            let width = engine.modules()[0].hp();
+
+            // D is index 3
+            let (_, hp_d) = engine.module_positions[3];
+
+            // Expected: After B.
+            // B starts at width + 15. Ends at width + 15 + width.
+            assert_eq!(hp_d, width * 2 + 15);
+        }
     }
 
     #[test]
