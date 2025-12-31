@@ -373,13 +373,9 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
 
             // Copy
             if ui
-                .add(
-                    Button::new(RichText::new("Copy").color(Color32::RED))
-                        .wrap(false)
-                        .shortcut_text(
-                            ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::C)),
-                        ),
-                )
+                .add(Button::new("Copy").wrap(false).shortcut_text(
+                    ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::C)),
+                ))
                 .clicked()
             {
                 ui.close_menu();
@@ -400,13 +396,9 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
 
             // Paste
             if ui
-                .add(
-                    Button::new(RichText::new("Paste").color(Color32::RED))
-                        .wrap(false)
-                        .shortcut_text(
-                            ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::V)),
-                        ),
-                )
+                .add(Button::new("Paste").wrap(false).shortcut_text(
+                    ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::V)),
+                ))
                 .clicked()
             {
                 ui.close_menu();

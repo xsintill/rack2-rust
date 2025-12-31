@@ -785,8 +785,15 @@ impl eframe::App for RackApp {
             self.redo();
         }
 
-        // Copy (Ctrl+C)
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::C)) {
+        // Copy (Ctrl+C) - Check for both Key and Event::Copy
+        let copy_shortcut = ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::C));
+        let copy_event = ctx.input_mut(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy)));
+
+        if copy_event {
+            ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Copy)));
+        }
+
+        if copy_shortcut || copy_event {
             if let Some(text) = self.copy_selection() {
                 if let Ok(mut clipboard) = arboard::Clipboard::new() {
                     if let Err(e) = clipboard.set_text(text) {
@@ -802,8 +809,23 @@ impl eframe::App for RackApp {
             }
         }
 
-        // Paste (Ctrl+V)
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::V)) {
+        // Paste (Ctrl+V) - Check for both Key and Event::Paste
+        let paste_shortcut = ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::V));
+        let paste_text = ctx.input_mut(|i| {
+            let mut found = None;
+            i.events.retain(|e| {
+                if let egui::Event::Paste(text) = e {
+                    found = Some(text.clone());
+                    return false;
+                }
+                true
+            });
+            found
+        });
+
+        if let Some(text) = paste_text {
+            self.paste_from_text(text);
+        } else if paste_shortcut {
             if let Ok(mut clipboard) = arboard::Clipboard::new() {
                 if let Ok(text) = clipboard.get_text() {
                     self.paste_from_text(text);
