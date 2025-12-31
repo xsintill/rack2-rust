@@ -15,6 +15,7 @@ pub struct Engine {
     block_size: BlockSize,
     modules: Vec<Box<dyn Module + Send>>,
     pub module_positions: Vec<(usize, usize)>, // (row, hp)
+    pub module_bypassed: Vec<bool>,
     output_buffer: Vec<f32>,
     audio_output_module: Option<usize>,
 }
@@ -30,6 +31,7 @@ impl Engine {
             block_size: BlockSize(block_size),
             modules: Vec::new(),
             module_positions: Vec::new(),
+            module_bypassed: Vec::new(),
             output_buffer: vec![0.0; block_size],
             audio_output_module: None,
         }
@@ -50,6 +52,7 @@ impl Engine {
         let id = self.modules.len();
         self.modules.push(m);
         self.module_positions.push((0, next_hp));
+        self.module_bypassed.push(false);
         id
     }
 
@@ -114,6 +117,16 @@ impl Engine {
         self.module_positions[index] = (row, hp);
     }
 
+    pub fn set_bypassed(&mut self, index: usize, bypassed: bool) {
+        if index < self.module_bypassed.len() {
+            self.module_bypassed[index] = bypassed;
+        }
+    }
+
+    pub fn is_bypassed(&self, index: usize) -> bool {
+        self.module_bypassed.get(index).copied().unwrap_or(false)
+    }
+
     pub fn get_module_mut(&mut self, index: usize) -> Option<&mut Box<dyn Module + Send>> {
         self.modules.get_mut(index)
     }
@@ -137,6 +150,7 @@ impl Engine {
     pub fn clear(&mut self) {
         self.modules.clear();
         self.module_positions.clear();
+        self.module_bypassed.clear();
         self.graph.cables.clear();
         self.audio_output_module = None;
     }
@@ -184,6 +198,9 @@ impl Engine {
         // 3. Remove module and position
         self.modules.remove(index);
         self.module_positions.remove(index);
+        if index < self.module_bypassed.len() {
+            self.module_bypassed.remove(index);
+        }
 
         // 4. Update audio output index if necessary
         if let Some(audio_idx) = self.audio_output_module {
@@ -216,6 +233,7 @@ impl Engine {
                 params,
                 row,
                 position: hp,
+                bypassed: self.module_bypassed.get(i).copied().unwrap_or(false),
             });
         }
 
@@ -312,17 +330,55 @@ impl Engine {
         }
 
         // 5. Process Modules
-        for m in modules.iter_mut() {
-            m.process_block(self.block_size.0, self.sample_rate.0 as f32);
+        let bypassed_list = &self.module_bypassed;
+        let block_size_val = self.block_size.0;
+        let sample_rate_val = self.sample_rate.0 as f32;
+
+        for (i, m) in modules.iter_mut().enumerate() {
+            let is_bypassed = bypassed_list.get(i).copied().unwrap_or(false);
+            if is_bypassed {
+                let num_ins = m.num_inputs();
+                let num_outs = m.num_outputs();
+
+                for p in 0..num_outs {
+                    let mut routed = false;
+                    if p < num_ins {
+                        // Attempt to copy input to output
+                        // We need to copy via a temporary buffer because we can't get two mutable borrows from `m` at once
+                        if let Some(in_buf) = m.get_input_buffer(p) {
+                            let temp = in_buf.to_vec();
+                            if let Some(out_buf) = m.get_output_buffer(p) {
+                                if out_buf.len() == temp.len() {
+                                    out_buf.copy_from_slice(&temp);
+                                    routed = true;
+                                }
+                            }
+                        }
+                    }
+
+                    if !routed {
+                        if let Some(out_buf) = m.get_output_buffer(p) {
+                            out_buf.fill(0.0);
+                        }
+                    }
+                }
+            } else {
+                m.process_block(block_size_val, sample_rate_val);
+            }
         }
 
         // 6. Copy AudioOutput input to Master Output
         if let Some(out_idx) = self.audio_output_module {
-            if let Some(module) = modules.get_mut(out_idx) {
-                if let Some(in_buf) = module.get_input_buffer(0) {
-                    // Take first channel (Mono)
-                    if in_buf.len() >= block_size {
-                        self.output_buffer.copy_from_slice(&in_buf[0..block_size]);
+            // Check if audio output module is bypassed
+            let is_bypassed = bypassed_list.get(out_idx).copied().unwrap_or(false);
+
+            if !is_bypassed {
+                if let Some(module) = modules.get_mut(out_idx) {
+                    if let Some(in_buf) = module.get_input_buffer(0) {
+                        // Take first channel (Mono)
+                        if in_buf.len() >= block_size {
+                            self.output_buffer.copy_from_slice(&in_buf[0..block_size]);
+                        }
                     }
                 }
             }

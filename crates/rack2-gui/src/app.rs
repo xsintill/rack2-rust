@@ -867,6 +867,38 @@ impl RackApp {
         self.is_dirty = true;
         self.status_msg = "Disconnected cables".to_string();
     }
+
+    pub fn bypass_selection(&mut self) {
+        if self.selected_modules.is_empty() {
+            return;
+        }
+
+        let mut engine = self.engine.lock().unwrap();
+
+        // Determine target state
+        let mut any_active = false;
+        for &idx in &self.selected_modules {
+            if !engine.is_bypassed(idx) {
+                any_active = true;
+                break;
+            }
+        }
+
+        let target_bypass = any_active; // If any is active (not bypassed), we want to bypass all.
+
+        for &idx in &self.selected_modules {
+            engine.set_bypassed(idx, target_bypass);
+        }
+
+        drop(engine);
+        self.push_undo_state("bypass selection");
+        self.is_dirty = true;
+        self.status_msg = if target_bypass {
+            "Bypassed selection".to_string()
+        } else {
+            "Unbypassed selection".to_string()
+        };
+    }
 }
 
 impl eframe::App for RackApp {
@@ -957,6 +989,11 @@ impl eframe::App for RackApp {
         // Initialize (Ctrl+I)
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::I)) {
             self.initialize_selection();
+        }
+
+        // Bypass (Ctrl+E)
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::E)) {
+            self.bypass_selection();
         }
 
         // Randomize (Ctrl+R)
@@ -1245,6 +1282,7 @@ impl eframe::App for RackApp {
 
                     let dragged_idx = self.module_drag.as_ref().map(|d| d.index);
                     let mut undo_param_change = None;
+                    let bypass_states = engine.module_bypassed.clone();
 
                     // Pass 1: Render Non-Dragged Modules using VISUAL POSITIONS
                     for (i, module) in engine.modules_mut().iter_mut().enumerate() {
@@ -1277,7 +1315,16 @@ impl eframe::App for RackApp {
                                 undo_param_change: &mut undo_param_change,
                             };
 
-                            draw_module(ui, i, module.as_mut(), rect, false, &mut render_ctx);
+                            let is_bypassed = bypass_states.get(i).copied().unwrap_or(false);
+                            draw_module(
+                                ui,
+                                i,
+                                module.as_mut(),
+                                rect,
+                                false,
+                                is_bypassed,
+                                &mut render_ctx,
+                            );
 
                             // Draw selection outline if selected
                             if self.selected_modules.contains(&i) {
@@ -1363,12 +1410,14 @@ impl eframe::App for RackApp {
                                 undo_param_change: &mut undo_param_change,
                             };
 
+                            let is_bypassed = bypass_states.get(d_idx).copied().unwrap_or(false);
                             draw_module(
                                 ui,
                                 d_idx,
                                 module.as_mut(),
                                 drag_rect,
                                 true,
+                                is_bypassed,
                                 &mut render_ctx,
                             );
 

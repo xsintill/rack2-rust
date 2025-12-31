@@ -68,6 +68,10 @@ pub fn load_from_json_offset(
             mod_def.position + hp_offset,
         );
 
+        if mod_def.bypassed {
+            engine.set_bypassed(engine_id, true);
+        }
+
         if mod_def.kind == "AudioOutput" {
             // Note: Importing audio output might override existing one if logic elsewhere enforces single output
             // For now we just set it, effectively "stealing" the output focus if one existed.

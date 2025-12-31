@@ -58,6 +58,8 @@ pub mod patch {
         pub row: usize,
         #[serde(default)]
         pub position: usize,
+        #[serde(default)]
+        pub bypassed: bool,
     }
 
     #[derive(Debug, Default, Clone, Serialize, Deserialize)]

@@ -510,17 +510,16 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
 
             // Bypass
             if ui
-                .add(
-                    Button::new(RichText::new("Bypass").color(Color32::RED))
-                        .wrap(false)
-                        .shortcut_text(
-                            ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::E)),
-                        ),
+                .add_enabled(
+                    enabled,
+                    Button::new("Bypass").wrap(false).shortcut_text(
+                        ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::E)),
+                    ),
                 )
                 .clicked()
             {
-                println!("Bypass clicked");
                 ui.close_menu();
+                app.bypass_selection();
             }
 
             // Duplicate

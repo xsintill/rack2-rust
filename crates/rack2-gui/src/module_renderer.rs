@@ -13,6 +13,7 @@ pub fn draw_module(
     module: &mut dyn rack2_plugin_api::Module,
     rect: egui::Rect,
     is_dragged: bool,
+    is_bypassed: bool,
     ctx: &mut RenderContext,
 ) {
     // Create a child UI at the specific rect
@@ -22,6 +23,10 @@ pub fn draw_module(
     // Draw Module Background
     ui.painter().rect_filled(rect, 3.0, Color32::from_rgb(40, 40, 40));
     ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, Color32::from_gray(80)));
+
+    if is_bypassed {
+        ui.painter().rect_filled(rect, 3.0, Color32::from_rgba_premultiplied(0, 0, 0, 150));
+    }
 
     ui.push_id(i, |ui| {
         ui.vertical(|ui| {
