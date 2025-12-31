@@ -281,6 +281,42 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
                     app.import_selection(path);
                 }
             }
+            // Save selection as...
+            let has_selection = !app.selected_modules.is_empty();
+            if ui
+                .add_enabled(has_selection, Button::new("Save selection as...").wrap(false))
+                .clicked()
+            {
+                ui.close_menu();
+                println!("Save selection as clicked");
+
+                // Reuse copy logic to get the selection JSON
+                if let Some(selection_json) = app.copy_selection() {
+                    println!("Selection JSON generated, opening dialog...");
+                    let user_dir = RackApp::get_user_dir();
+                    let dialog = rfd::FileDialog::new()
+                        .add_filter("Rack 2 Patch", &["rack", "json"])
+                        .set_file_name("untitled.rack")
+                        .set_directory(user_dir.unwrap_or(std::path::PathBuf::from(".")));
+
+                    if let Some(path) = dialog.save_file() {
+                        println!("Path selected: {:?}", path);
+                        if std::fs::write(&path, selection_json).is_ok() {
+                            app.status_msg = "Saved selection".to_string();
+                        } else {
+                            app.status_msg = "Failed to save selection".to_string();
+                            eprintln!("Failed to write to file");
+                        }
+                    } else {
+                        println!("Dialog cancelled or failed to open");
+                    }
+                } else {
+                    app.status_msg = "Failed to generate selection data".to_string();
+                    eprintln!("copy_selection returned None despite having selected modules");
+                }
+            }
+
+
 
             ui.separator();
 
@@ -411,17 +447,6 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
                 } else {
                     app.status_msg = "Failed to access clipboard".to_string();
                 }
-            }
-
-            // Save selection as
-            if ui
-                .add(
-                    Button::new(RichText::new("Save selection as").color(Color32::RED)).wrap(false),
-                )
-                .clicked()
-            {
-                println!("Save selection as clicked");
-                ui.close_menu();
             }
 
             // Initialize
