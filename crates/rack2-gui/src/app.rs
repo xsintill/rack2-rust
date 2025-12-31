@@ -828,6 +828,45 @@ impl RackApp {
         self.is_dirty = true;
         self.status_msg = "Cleared cables".to_string();
     }
+
+    pub fn disconnect_selection(&mut self) {
+        let mut engine = self.engine.lock().unwrap();
+        if self.selected_modules.is_empty() {
+            return;
+        }
+
+        let cables = engine.cables().to_vec();
+        let mut indices_to_remove = Vec::new();
+
+        for (i, cable) in cables.iter().enumerate() {
+            let from_mod = cable.from_module as usize;
+            let to_mod = cable.to_module as usize;
+
+            if self.selected_modules.contains(&from_mod) || self.selected_modules.contains(&to_mod)
+            {
+                indices_to_remove.push(i);
+            }
+        }
+
+        if indices_to_remove.is_empty() {
+            return;
+        }
+
+        // Push undo state
+        let patch = engine.to_patch();
+        if let Ok(json) = serde_json::to_string(&patch) {
+            self.undo_manager.push_state(json, "disconnect cables".to_string());
+        }
+
+        // Remove in reverse order to preserve indices
+        indices_to_remove.sort_by(|a, b| b.cmp(a));
+        for idx in indices_to_remove {
+            engine.remove_cable(idx);
+        }
+
+        self.is_dirty = true;
+        self.status_msg = "Disconnected cables".to_string();
+    }
 }
 
 impl eframe::App for RackApp {
@@ -908,6 +947,11 @@ impl eframe::App for RackApp {
         // Select All (Ctrl+A)
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::A)) {
             self.select_all();
+        }
+
+        // Disconnect cables (Ctrl+U)
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::U)) {
+            self.disconnect_selection();
         }
 
         // Initialize (Ctrl+I)
@@ -1966,5 +2010,75 @@ mod tests {
                 assert!((val2 - 440.0).abs() > f32::EPSILON, "Randomize didn't change value");
             }
         }
+    }
+
+    #[test]
+    fn test_disconnect_selection() {
+        // Setup engine
+        let graph = Graph::default();
+        let patch = Patch::default();
+        let engine = Arc::new(Mutex::new(Engine::new(graph, patch)));
+
+        // Add 3 modules
+        {
+            let mut engine = engine.lock().unwrap();
+            rack2_loader::load_default_patch(&mut engine).unwrap();
+            // Default patch: Osc(0), Gain(1), Out(2)
+            // Cables: 0->1, 1->2
+
+            // Add extra cable from 0 to 2 (should NOT be removed)
+            engine.add_cable(0, 1, 2, 1);
+        }
+
+        let mut app = RackApp {
+            engine: engine.clone(),
+            selected_modules: std::collections::HashSet::new(),
+            status_msg: String::new(),
+            current_path: None,
+            is_dirty: false,
+            app_name: "Test".to_string(),
+            version: "0.0.0".to_string(),
+            _backend: None,
+            _midi_in: None,
+            midi_port_name: String::new(),
+            drag_state: None,
+            module_drag: None,
+            zoom: 1.0,
+            error_message: None,
+            error_open: false,
+            drag_success: false,
+            hovered_port: None,
+            selected_cable: None,
+            port_interaction_active: false,
+            cable_hovered: false,
+            recent_files: Vec::new(),
+            help_open: false,
+            help_title: String::new(),
+            help_text: String::new(),
+            undo_manager: UndoManager::default(),
+            scroll_to_selection: false,
+            selection_drag_start: None,
+        };
+
+        // Select Middle Module (Gain at index 1)
+        app.selected_modules.insert(1);
+
+        // Disconnect
+        app.disconnect_selection();
+
+        let engine = engine.lock().unwrap();
+        // Should still have 3 modules
+        assert_eq!(engine.num_modules(), 3);
+
+        let patch = engine.to_patch();
+
+        // Cables connected to module 1 should be gone (0->1 and 1->2)
+        // Cable 0->2 should remain.
+        assert_eq!(patch.cables.len(), 1);
+        assert_eq!(patch.cables[0].from_module, 0);
+        assert_eq!(patch.cables[0].to_module, 2);
+
+        // Selection should remain
+        assert!(!app.selected_modules.is_empty());
     }
 }

@@ -496,17 +496,16 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
 
             // Disconnect cables
             if ui
-                .add(
-                    Button::new(RichText::new("Disconnect cables").color(Color32::RED))
-                        .wrap(false)
-                        .shortcut_text(
-                            ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::U)),
-                        ),
+                .add_enabled(
+                    enabled,
+                    Button::new("Disconnect cables").wrap(false).shortcut_text(
+                        ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::U)),
+                    ),
                 )
                 .clicked()
             {
-                println!("Disconnect cables clicked");
                 ui.close_menu();
+                app.disconnect_selection();
             }
 
             // Bypass
