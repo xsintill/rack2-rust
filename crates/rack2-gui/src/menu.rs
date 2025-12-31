@@ -585,8 +585,26 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
             });
 
             // UI scale
-            ui.menu_button(RichText::new("UI scale").color(Color32::RED), |ui| {
-                ui.label(RichText::new("Auto").color(Color32::RED));
+            ui.menu_button("UI scale", |ui| {
+                let scales = [0.0, 1.0, 1.5, 2.0, 2.5, 3.0];
+                for &scale in &scales {
+                    let label = if scale == 0.0 {
+                        "Auto".to_string()
+                    } else {
+                        format!("{:.0}%", scale * 100.0)
+                    };
+
+                    if ui.radio_value(&mut app.ui_scale, scale, label).clicked() {
+                        if scale == 0.0 {
+                            let native = ctx.native_pixels_per_point().unwrap_or(1.0);
+                            ctx.set_pixels_per_point(native);
+                        } else {
+                            ctx.set_pixels_per_point(scale);
+                        }
+                        app.save_settings();
+                        ui.close_menu();
+                    }
+                }
             });
 
             // Zoom

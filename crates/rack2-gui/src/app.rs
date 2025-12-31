@@ -14,9 +14,17 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-#[derive(serde::Serialize, serde::Deserialize, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct AppSettings {
     recent_files: Vec<PathBuf>,
+    #[serde(default)]
+    ui_scale: f32,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self { recent_files: Vec::new(), ui_scale: 0.0 }
+    }
 }
 
 use std::collections::VecDeque;
@@ -117,6 +125,7 @@ pub struct RackApp {
     pub selection_drag_start: Option<Pos2>,
     pub grid_start_pos: Option<Pos2>,
     pub pending_zoom_to_fit: bool,
+    pub ui_scale: f32,
 }
 
 impl RackApp {
@@ -137,7 +146,7 @@ impl RackApp {
         Self::get_user_dir().map(|dir| dir.join("settings.json"))
     }
 
-    fn save_settings(&self) {
+    pub fn save_settings(&self) {
         if let Some(path) = Self::get_settings_path() {
             if let Some(parent) = path.parent() {
                 if let Err(e) = fs::create_dir_all(parent) {
@@ -146,7 +155,8 @@ impl RackApp {
                 }
             }
 
-            let settings = AppSettings { recent_files: self.recent_files.clone() };
+            let settings =
+                AppSettings { recent_files: self.recent_files.clone(), ui_scale: self.ui_scale };
             match serde_json::to_string_pretty(&settings) {
                 Ok(json) => {
                     if let Err(e) = fs::write(&path, json) {
@@ -376,7 +386,7 @@ impl RackApp {
         }
     }
 
-    pub fn new(_cc: &eframe::CreationContext) -> Self {
+    pub fn new(cc: &eframe::CreationContext) -> Self {
         // Initialize Engine
         let graph = Graph::default();
         let patch = Patch::default();
@@ -385,6 +395,12 @@ impl RackApp {
         // Load settings to get recent files
         let settings = Self::load_settings();
         let recent_files = settings.recent_files;
+        let ui_scale = settings.ui_scale;
+
+        // Apply UI scale
+        if ui_scale > 0.0 {
+            cc.egui_ctx.set_pixels_per_point(ui_scale);
+        }
 
         // Try to load autosave first
         let mut current_path = None;
@@ -552,6 +568,7 @@ impl RackApp {
             selection_drag_start: None,
             grid_start_pos: None,
             pending_zoom_to_fit: false,
+            ui_scale,
         }
     }
 
@@ -2072,6 +2089,7 @@ mod tests {
             selection_drag_start: None,
             grid_start_pos: None,
             pending_zoom_to_fit: false,
+            ui_scale: 0.0,
         };
 
         // Select Oscillator (0) and Gain (1)
@@ -2148,6 +2166,7 @@ mod tests {
             selection_drag_start: None,
             grid_start_pos: None,
             pending_zoom_to_fit: false,
+            ui_scale: 0.0,
         };
 
         // Select Oscillator (0) and Gain (1)
@@ -2241,6 +2260,7 @@ mod tests {
             selection_drag_start: None,
             grid_start_pos: None,
             pending_zoom_to_fit: false,
+            ui_scale: 0.0,
         };
 
         // Select Module A
@@ -2363,6 +2383,7 @@ mod tests {
             selection_drag_start: None,
             grid_start_pos: None,
             pending_zoom_to_fit: false,
+            ui_scale: 0.0,
         };
 
         // Select Middle Module (Gain at index 1)
@@ -2431,6 +2452,7 @@ mod tests {
             selection_drag_start: None,
             grid_start_pos: None,
             pending_zoom_to_fit: false,
+            ui_scale: 0.0,
         };
 
         // Select the module
@@ -2499,6 +2521,7 @@ mod tests {
             selection_drag_start: None,
             grid_start_pos: None,
             pending_zoom_to_fit: false,
+            ui_scale: 0.0,
         };
 
         // Select the module
@@ -2575,6 +2598,7 @@ mod tests {
             selection_drag_start: None,
             grid_start_pos: None,
             pending_zoom_to_fit: false,
+            ui_scale: 0.0,
         };
 
         // Select Middle Module (Gain at index 1)
@@ -2648,6 +2672,7 @@ mod tests {
             selection_drag_start: None,
             grid_start_pos: None,
             pending_zoom_to_fit: false,
+            ui_scale: 0.0,
         };
 
         // Select both
