@@ -19,11 +19,17 @@ struct AppSettings {
     recent_files: Vec<PathBuf>,
     #[serde(default)]
     ui_scale: f32,
+    #[serde(default = "default_frame_rate")]
+    frame_rate_limit: f32,
+}
+
+fn default_frame_rate() -> f32 {
+    60.0
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
-        Self { recent_files: Vec::new(), ui_scale: 0.0 }
+        Self { recent_files: Vec::new(), ui_scale: 0.0, frame_rate_limit: 60.0 }
     }
 }
 
@@ -126,6 +132,7 @@ pub struct RackApp {
     pub grid_start_pos: Option<Pos2>,
     pub pending_zoom_to_fit: bool,
     pub ui_scale: f32,
+    pub frame_rate_limit: f32,
 }
 
 impl RackApp {
@@ -155,8 +162,11 @@ impl RackApp {
                 }
             }
 
-            let settings =
-                AppSettings { recent_files: self.recent_files.clone(), ui_scale: self.ui_scale };
+            let settings = AppSettings {
+                recent_files: self.recent_files.clone(),
+                ui_scale: self.ui_scale,
+                frame_rate_limit: self.frame_rate_limit,
+            };
             match serde_json::to_string_pretty(&settings) {
                 Ok(json) => {
                     if let Err(e) = fs::write(&path, json) {
@@ -396,6 +406,7 @@ impl RackApp {
         let settings = Self::load_settings();
         let recent_files = settings.recent_files;
         let ui_scale = settings.ui_scale;
+        let frame_rate_limit = settings.frame_rate_limit;
 
         // Apply UI scale
         if ui_scale > 0.0 {
@@ -569,6 +580,7 @@ impl RackApp {
             grid_start_pos: None,
             pending_zoom_to_fit: false,
             ui_scale,
+            frame_rate_limit,
         }
     }
 
@@ -1241,7 +1253,8 @@ impl eframe::App for RackApp {
         let zoom = self.zoom;
 
         // 1. Render Menu Bar
-        show_menu_bar(ctx, self);
+        let monitor_refresh_rate = Some(60.0); // Default to 60Hz as we can't easily get monitor rate in eframe without winit
+        show_menu_bar(ctx, self, monitor_refresh_rate);
 
         // 2. Render Status Bar (Bottom)
         egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
@@ -2032,8 +2045,9 @@ impl eframe::App for RackApp {
                 });
         });
 
-        // Request repaint to keep UI responsive
-        ctx.request_repaint();
+        // Request repaint to keep UI responsive, respecting frame rate limit
+        let interval = 1.0 / self.frame_rate_limit.max(1.0); // Avoid division by zero
+        ctx.request_repaint_after(std::time::Duration::from_secs_f32(interval));
     }
 }
 
@@ -2090,6 +2104,7 @@ mod tests {
             grid_start_pos: None,
             pending_zoom_to_fit: false,
             ui_scale: 0.0,
+            frame_rate_limit: 60.0,
         };
 
         // Select Oscillator (0) and Gain (1)
@@ -2167,6 +2182,7 @@ mod tests {
             grid_start_pos: None,
             pending_zoom_to_fit: false,
             ui_scale: 0.0,
+            frame_rate_limit: 60.0,
         };
 
         // Select Oscillator (0) and Gain (1)
@@ -2261,6 +2277,7 @@ mod tests {
             grid_start_pos: None,
             pending_zoom_to_fit: false,
             ui_scale: 0.0,
+            frame_rate_limit: 60.0,
         };
 
         // Select Module A
@@ -2384,6 +2401,7 @@ mod tests {
             grid_start_pos: None,
             pending_zoom_to_fit: false,
             ui_scale: 0.0,
+            frame_rate_limit: 60.0,
         };
 
         // Select Middle Module (Gain at index 1)
@@ -2453,6 +2471,7 @@ mod tests {
             grid_start_pos: None,
             pending_zoom_to_fit: false,
             ui_scale: 0.0,
+            frame_rate_limit: 60.0,
         };
 
         // Select the module
@@ -2522,6 +2541,7 @@ mod tests {
             grid_start_pos: None,
             pending_zoom_to_fit: false,
             ui_scale: 0.0,
+            frame_rate_limit: 60.0,
         };
 
         // Select the module
@@ -2599,6 +2619,7 @@ mod tests {
             grid_start_pos: None,
             pending_zoom_to_fit: false,
             ui_scale: 0.0,
+            frame_rate_limit: 60.0,
         };
 
         // Select Middle Module (Gain at index 1)
@@ -2673,6 +2694,7 @@ mod tests {
             grid_start_pos: None,
             pending_zoom_to_fit: false,
             ui_scale: 0.0,
+            frame_rate_limit: 60.0,
         };
 
         // Select both

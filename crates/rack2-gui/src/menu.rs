@@ -2,7 +2,8 @@ use crate::app::RackApp;
 use eframe::egui::{self, Button, Color32, Key, KeyboardShortcut, Modifiers, RichText};
 use rack2_core::patch::Patch;
 
-pub fn show_menu_bar(ctx: &egui::Context, app: &mut RackApp) {
+pub fn show_menu_bar(ctx: &egui::Context, app: &mut RackApp, monitor_refresh_rate: Option<f32>) {
+    let refresh_rate = monitor_refresh_rate.unwrap_or(60.0);
     let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
     let mouse_pos = ctx.input(|i| i.pointer.hover_pos());
 
@@ -52,21 +53,21 @@ pub fn show_menu_bar(ctx: &egui::Context, app: &mut RackApp) {
                     panel_frame.show(ui, |ui| {
                         ui.set_width(ui.ctx().screen_rect().width());
                         egui::menu::bar(ui, |ui| {
-                            render_menu_items(ui, ctx, app);
+                            render_menu_items(ui, ctx, app, refresh_rate);
                         });
                     });
                 });
         } else {
             egui::TopBottomPanel::top("top_panel").show(ctx, |ui| {
                 egui::menu::bar(ui, |ui| {
-                    render_menu_items(ui, ctx, app);
+                    render_menu_items(ui, ctx, app, refresh_rate);
                 });
             });
         }
     }
 }
 
-fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) {
+fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, refresh_rate: f32) {
     ui.menu_button("File", |ui| {
         ui.set_min_width(220.0);
         ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
@@ -580,8 +581,20 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
             }
 
             // Frame rate
-            ui.menu_button(RichText::new("Frame rate").color(Color32::RED), |ui| {
-                ui.label(RichText::new("60 Hz").color(Color32::RED));
+            let current_limit = app.frame_rate_limit;
+
+            ui.menu_button(format!("Frame rate ({:.0} Hz)", current_limit), |ui| {
+                ui.label(format!("Monitor: {:.0} Hz", refresh_rate));
+                ui.separator();
+
+                for i in 1..=6 {
+                    let rate = refresh_rate / i as f32;
+                    let label = format!("{:.0} Hz", rate);
+                    if ui.radio_value(&mut app.frame_rate_limit, rate, label).clicked() {
+                        app.save_settings();
+                        ui.close_menu();
+                    }
+                }
             });
 
             // UI scale
