@@ -397,9 +397,12 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
 
             // Deselect
             if ui
-                .add(Button::new("Deselect").wrap(false).shortcut_text(ctx.format_shortcut(
-                    &KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::A),
-                )))
+                .add_enabled(
+                    num_selected > 0,
+                    Button::new("Deselect").wrap(false).shortcut_text(ctx.format_shortcut(
+                        &KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::A),
+                    )),
+                )
                 .clicked()
             {
                 ui.close_menu();
