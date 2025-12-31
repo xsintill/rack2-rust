@@ -406,10 +406,14 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
             }
 
             // Copy
+            let has_selection = !app.selected_modules.is_empty();
             if ui
-                .add(Button::new("Copy").wrap(false).shortcut_text(
-                    ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::C)),
-                ))
+                .add_enabled(
+                    has_selection,
+                    Button::new("Copy").wrap(false).shortcut_text(
+                        ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::C)),
+                    ),
+                )
                 .clicked()
             {
                 ui.close_menu();
@@ -452,11 +456,9 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp) 
             if ui
                 .add_enabled(
                     enabled,
-                    Button::new("Initialize")
-                        .wrap(false)
-                        .shortcut_text(
-                            ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::I)),
-                        ),
+                    Button::new("Initialize").wrap(false).shortcut_text(
+                        ctx.format_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, Key::I)),
+                    ),
                 )
                 .clicked()
             {
