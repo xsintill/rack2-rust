@@ -21,6 +21,12 @@ pub struct ADSR {
     output_buffer: Vec<f32>,
 }
 
+impl Default for ADSR {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ADSR {
     pub fn new() -> Self {
         Self {

@@ -20,11 +20,9 @@ impl SchmittTrigger {
             if input <= self.off_threshold {
                 self.state = false;
             }
-        } else {
-            if input >= self.on_threshold {
-                self.state = true;
-                return true; // Rising edge
-            }
+        } else if input >= self.on_threshold {
+            self.state = true;
+            return true; // Rising edge
         }
         false
     }

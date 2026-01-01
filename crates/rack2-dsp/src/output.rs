@@ -4,6 +4,12 @@ pub struct AudioOutput {
     input_buffer: Vec<f32>,
 }
 
+impl Default for AudioOutput {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl AudioOutput {
     pub fn new() -> Self {
         Self { input_buffer: vec![0.0; 64] }

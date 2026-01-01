@@ -88,7 +88,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
                 if let Some(template_path) = RackApp::get_template_path() {
                     if template_path.exists() {
                         if let Ok(content) = std::fs::read_to_string(&template_path) {
-                            if let Ok(_) = rack2_loader::load_from_json(&content, &mut *engine) {
+                            if rack2_loader::load_from_json(&content, &mut engine).is_ok() {
                                 app.status_msg = "New patch (from template)".to_string();
                             }
                         }

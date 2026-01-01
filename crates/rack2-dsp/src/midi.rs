@@ -3,7 +3,7 @@ use once_cell::sync::Lazy;
 use rack2_plugin_api::Module;
 
 // Global MIDI Bus
-pub static MIDI_BUS: Lazy<(Sender<MidiMessage>, Receiver<MidiMessage>)> = Lazy::new(|| unbounded());
+pub static MIDI_BUS: Lazy<(Sender<MidiMessage>, Receiver<MidiMessage>)> = Lazy::new(unbounded);
 
 #[derive(Clone, Copy, Debug)]
 pub enum MidiMessage {
@@ -35,6 +35,12 @@ pub struct MidiInput {
     // We want "Single message is consumed by ALL receivers" -> Broadcast.
     // Since we don't have `bus` crate, let's just stick to single MidiInput module for now.
     receiver: Receiver<MidiMessage>,
+}
+
+impl Default for MidiInput {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl MidiInput {

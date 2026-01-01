@@ -24,7 +24,7 @@ pub struct Dr909 {
     voice_out: [Vec<f32>; VOICES],
 
     // Voice state
-    env_time: [f32; VOICES],     // seconds since trigger
+    env_time: [f32; VOICES], // seconds since trigger
     env_active: [bool; VOICES],
     kick_phase: f32,
     snare_phase: f32,
@@ -34,9 +34,17 @@ pub struct Dr909 {
     tom_phases: [f32; 3],
 }
 
+impl Default for Dr909 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Dr909 {
     pub fn new() -> Self {
-        fn v64() -> Vec<f32> { vec![0.0; 64] }
+        fn v64() -> Vec<f32> {
+            vec![0.0; 64]
+        }
         Self {
             mix_level: 0.8,
             accent_sens: 0.5,
@@ -67,14 +75,12 @@ impl Dr909 {
     }
 
     fn env_ar(_dt: f32, t: f32, decay: f32) -> f32 {
-        let env;
         if t < 0.005 {
-            env = t / 0.005;
+            t / 0.005
         } else {
             let t2 = t - 0.005;
-            env = (-t2 / decay).exp();
+            (-t2 / decay).exp()
         }
-        env
     }
 
     fn white_noise(&mut self) -> f32 {
@@ -86,20 +92,33 @@ impl Dr909 {
 }
 
 impl Module for Dr909 {
-    fn name(&self) -> &str { "DR909" }
+    fn name(&self) -> &str {
+        "DR909"
+    }
 
     fn process_block(&mut self, block_size: usize, sample_rate: f32) {
         // Resize buffers if needed
         let ensure = |buf: &mut Vec<f32>| {
-            if buf.len() != block_size { buf.resize(block_size, 0.0); }
+            if buf.len() != block_size {
+                buf.resize(block_size, 0.0);
+            }
         };
-        for i in 0..VOICES { ensure(&mut self.trig_in[i]); ensure(&mut self.voice_out[i]); }
+        for i in 0..VOICES {
+            ensure(&mut self.trig_in[i]);
+            ensure(&mut self.voice_out[i]);
+        }
         ensure(&mut self.accent_in);
         ensure(&mut self.mix_out);
 
         // Clear outputs
-        for i in 0..block_size { self.mix_out[i] = 0.0; }
-        for v in 0..VOICES { for i in 0..block_size { self.voice_out[v][i] = 0.0; } }
+        for i in 0..block_size {
+            self.mix_out[i] = 0.0;
+        }
+        for v in 0..VOICES {
+            for i in 0..block_size {
+                self.voice_out[v][i] = 0.0;
+            }
+        }
 
         let dt = 1.0 / sample_rate;
 
@@ -109,11 +128,21 @@ impl Module for Dr909 {
                 if self.trig_in[v][i] > 4.0 {
                     self.env_time[v] = 0.0;
                     self.env_active[v] = true;
-                    if v == 0 { self.kick_phase = 0.0; }
-                    if v == 1 { self.snare_phase = 0.0; }
-                    if v == 4 { self.clap_phase = 0.0; }
-                    if (6..=8).contains(&v) { self.tom_phases[v - 6] = 0.0; }
-                    for p in 0..self.cym_phases.len() { self.cym_phases[p] = 0.0; }
+                    if v == 0 {
+                        self.kick_phase = 0.0;
+                    }
+                    if v == 1 {
+                        self.snare_phase = 0.0;
+                    }
+                    if v == 4 {
+                        self.clap_phase = 0.0;
+                    }
+                    if (6..=8).contains(&v) {
+                        self.tom_phases[v - 6] = 0.0;
+                    }
+                    for p in 0..self.cym_phases.len() {
+                        self.cym_phases[p] = 0.0;
+                    }
                 }
             }
 
@@ -131,7 +160,9 @@ impl Module for Dr909 {
                 let out = (s * e + click) * accent_gain;
                 self.voice_out[0][i] = out;
                 self.env_time[0] += dt;
-                if e < 1e-3 { self.env_active[0] = false; }
+                if e < 1e-3 {
+                    self.env_active[0] = false;
+                }
             }
 
             // Snare (v=1): noise + short tone
@@ -143,21 +174,25 @@ impl Module for Dr909 {
                 let out = (noise + tone) * e * accent_gain;
                 self.voice_out[1][i] = out;
                 self.env_time[1] += dt;
-                if e < 1e-3 { self.env_active[1] = false; }
+                if e < 1e-3 {
+                    self.env_active[1] = false;
+                }
             }
 
             // Hats (v=2 CH, v=3 OH): bright noise with different decay
             for hv in [2usize, 3usize] {
                 if self.env_active[hv] {
-                    let decay = if hv == 2 { self.hats_decay_s * 0.6 } else { self.hats_decay_s }
-                        .max(0.01);
+                    let decay =
+                        if hv == 2 { self.hats_decay_s * 0.6 } else { self.hats_decay_s }.max(0.01);
                     let e = Self::env_ar(dt, self.env_time[hv], decay);
                     // crude hipass-like by differencing
                     let n = self.white_noise();
                     let out = (n) * e * accent_gain;
                     self.voice_out[hv][i] = out;
                     self.env_time[hv] += dt;
-                    if e < 1e-3 { self.env_active[hv] = false; }
+                    if e < 1e-3 {
+                        self.env_active[hv] = false;
+                    }
                 }
             }
 
@@ -168,7 +203,9 @@ impl Module for Dr909 {
                 let out = 0.9 * self.white_noise() * burst * e * accent_gain;
                 self.voice_out[4][i] = out;
                 self.env_time[4] += dt;
-                if e < 1e-3 { self.env_active[4] = false; }
+                if e < 1e-3 {
+                    self.env_active[4] = false;
+                }
             }
 
             // Cymbal (v=5): sum of metallic partials
@@ -183,7 +220,9 @@ impl Module for Dr909 {
                 let out = 0.15 * sum * e * accent_gain;
                 self.voice_out[5][i] = out;
                 self.env_time[5] += dt;
-                if e < 1e-3 { self.env_active[5] = false; }
+                if e < 1e-3 {
+                    self.env_active[5] = false;
+                }
             }
 
             // Toms (v=6..8): tuned sine
@@ -193,37 +232,58 @@ impl Module for Dr909 {
                     let e = Self::env_ar(dt, self.env_time[v], self.tom_decay_s);
                     let f = [100.0, 140.0, 180.0][tv];
                     self.tom_phases[tv] += f * dt;
-                    let out = (2.0 * std::f32::consts::PI * self.tom_phases[tv]).sin() * e * accent_gain;
+                    let out =
+                        (2.0 * std::f32::consts::PI * self.tom_phases[tv]).sin() * e * accent_gain;
                     self.voice_out[v][i] = out;
                     self.env_time[v] += dt;
-                    if e < 1e-3 { self.env_active[v] = false; }
+                    if e < 1e-3 {
+                        self.env_active[v] = false;
+                    }
                 }
             }
 
             // Mix all voices
             let mut mix = 0.0;
-            for v in 0..VOICES { mix += self.voice_out[v][i]; }
+            for v in 0..VOICES {
+                mix += self.voice_out[v][i];
+            }
             self.mix_out[i] = mix * self.mix_level;
         }
     }
 
-    fn num_inputs(&self) -> usize { VOICES + 1 }
-    fn num_outputs(&self) -> usize { VOICES + 1 }
+    fn num_inputs(&self) -> usize {
+        VOICES + 1
+    }
+    fn num_outputs(&self) -> usize {
+        VOICES + 1
+    }
 
-    fn num_params(&self) -> usize { 10 }
+    fn num_params(&self) -> usize {
+        10
+    }
 
-    fn hp(&self) -> usize { 40 }
+    fn hp(&self) -> usize {
+        40
+    }
 
     fn get_input_buffer(&mut self, port: usize) -> Option<&mut [f32]> {
-        if port < VOICES { Some(&mut self.trig_in[port]) }
-        else if port == VOICES { Some(&mut self.accent_in) }
-        else { None }
+        if port < VOICES {
+            Some(&mut self.trig_in[port])
+        } else if port == VOICES {
+            Some(&mut self.accent_in)
+        } else {
+            None
+        }
     }
 
     fn get_output_buffer(&mut self, port: usize) -> Option<&mut [f32]> {
-        if port == 0 { Some(&mut self.mix_out) }
-        else if port >= 1 && port <= VOICES { Some(&mut self.voice_out[port - 1]) }
-        else { None }
+        if port == 0 {
+            Some(&mut self.mix_out)
+        } else if (1..=VOICES).contains(&port) {
+            Some(&mut self.voice_out[port - 1])
+        } else {
+            None
+        }
     }
 
     fn get_param(&self, p: usize) -> f32 {
@@ -276,16 +336,16 @@ impl Module for Dr909 {
 
     fn param_range(&self, p: usize) -> std::ops::RangeInclusive<f32> {
         match p {
-            0 => 0.0..=1.0,           // Mix Level
-            1 => 0.0..=1.0,           // Accent Sens
-            2 => 30.0..=120.0,        // Kick Tone
-            3 => 0.02..=1.5,          // Kick Decay
-            4 => 0.05..=1.2,          // Snare Decay
-            5 => 0.01..=1.0,          // Hats Decay
-            6 => 0.1..=1.2,           // Clap Decay
-            7 => 0.2..=2.5,           // Cym Decay
-            8 => 0.1..=1.5,           // Tom Decay
-            9 => 5000.0..=12000.0,    // Hats Tone
+            0 => 0.0..=1.0,        // Mix Level
+            1 => 0.0..=1.0,        // Accent Sens
+            2 => 30.0..=120.0,     // Kick Tone
+            3 => 0.02..=1.5,       // Kick Decay
+            4 => 0.05..=1.2,       // Snare Decay
+            5 => 0.01..=1.0,       // Hats Decay
+            6 => 0.1..=1.2,        // Clap Decay
+            7 => 0.2..=2.5,        // Cym Decay
+            8 => 0.1..=1.5,        // Tom Decay
+            9 => 5000.0..=12000.0, // Hats Tone
             _ => 0.0..=1.0,
         }
     }

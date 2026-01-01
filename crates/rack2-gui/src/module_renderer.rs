@@ -161,8 +161,7 @@ pub fn draw_module(
                                         if let Some(drag) = ctx.drag_state {
                                             if ui.input(|i| i.pointer.any_released())
                                                 && resp.hovered()
-                                            {
-                                                if !drag.from_is_input {
+                                                && !drag.from_is_input {
                                                     ctx.cable_actions.push(CableAction::Add(
                                                         drag.from_module as u32,
                                                         drag.from_port as u32,
@@ -172,7 +171,6 @@ pub fn draw_module(
                                                     dropped = true;
                                                     *ctx.drag_success = true;
                                                 }
-                                            }
                                         }
                                         if dropped {
                                             *ctx.drag_state = None;
@@ -281,8 +279,7 @@ pub fn draw_module(
                                         if let Some(drag) = ctx.drag_state {
                                             if ui.input(|i| i.pointer.any_released())
                                                 && resp.hovered()
-                                            {
-                                                if drag.from_is_input {
+                                                && drag.from_is_input {
                                                     ctx.cable_actions.push(CableAction::Add(
                                                         i as u32,
                                                         p as u32,
@@ -292,7 +289,6 @@ pub fn draw_module(
                                                     dropped = true;
                                                     *ctx.drag_success = true;
                                                 }
-                                            }
                                         }
                                         if dropped {
                                             *ctx.drag_state = None;

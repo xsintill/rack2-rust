@@ -213,7 +213,7 @@ impl RackApp {
         engine.clear();
 
         if let Ok(content) = fs::read_to_string(&path) {
-            if let Ok(_) = rack2_loader::load_from_json(&content, &mut *engine) {
+            if rack2_loader::load_from_json(&content, &mut engine).is_ok() {
                 // Unlock engine before modifying self to avoid potential (though unlikely here) deadlocks if callbacks existed
                 drop(engine);
 
@@ -240,7 +240,7 @@ impl RackApp {
             // Better: find the bottom-most row occupied, and start inserting 2 rows below that.
 
             let mut max_row = 0;
-            for (_, (r, _)) in engine.module_positions.iter().enumerate() {
+            for (r, _) in engine.module_positions.iter() {
                 if *r > max_row {
                     max_row = *r;
                 }
@@ -248,7 +248,7 @@ impl RackApp {
 
             // Add extra height from modules in that row
             let mut max_height_in_last_row = 0;
-            for (_i, (r, _)) in engine.module_positions.iter().enumerate() {
+            for (r, _) in engine.module_positions.iter() {
                 if *r == max_row {
                     // We need to look up module height, but currently we assume ~15 rows?
                     // Actually modules don't expose height yet, they are standard Eurorack 3U (128.5mm)
@@ -269,8 +269,7 @@ impl RackApp {
             let start_row =
                 if engine.modules().is_empty() { 0 } else { max_row + max_height_in_last_row + 1 }; // +1 for spacing
 
-            if let Ok(_) = rack2_loader::load_from_json_offset(&content, &mut *engine, start_row, 0)
-            {
+            if rack2_loader::load_from_json_offset(&content, &mut engine, start_row, 0).is_ok() {
                 self.is_dirty = true;
                 self.status_msg = "Imported selection".to_string();
             } else {
@@ -358,7 +357,7 @@ impl RackApp {
         let mut max_height_in_last_row = 0;
 
         // Find bottom-most module
-        for (_, (r, _)) in engine.module_positions.iter().enumerate() {
+        for (r, _) in engine.module_positions.iter() {
             if *r > max_row {
                 max_row = *r;
                 max_height_in_last_row = 1; // Default height
@@ -372,7 +371,7 @@ impl RackApp {
 
         // 4. Serialize back to string for loader
         if let Ok(json) = serde_json::to_string(&patch) {
-            if let Ok(_) = rack2_loader::load_from_json_offset(&json, &mut *engine, start_row, 0) {
+            if rack2_loader::load_from_json_offset(&json, &mut engine, start_row, 0).is_ok() {
                 let num_modules_after = engine.num_modules();
                 self.selected_modules.clear();
                 for i in num_modules_before..num_modules_after {
@@ -422,7 +421,7 @@ impl RackApp {
         if let Some(autosave_path) = Self::get_autosave_path() {
             if autosave_path.exists() {
                 if let Ok(content) = fs::read_to_string(&autosave_path) {
-                    if let Ok(_) = rack2_loader::load_from_json(&content, &mut engine) {
+                    if rack2_loader::load_from_json(&content, &mut engine).is_ok() {
                         // We loaded autosave. Now we need to determine if it corresponds to a file
                         // or if it was an unsaved "Untitled" patch.
                         // VCV Rack logic: If we load autosave, we are "dirty" unless we can verify it matches the file on disk exactly.
@@ -612,7 +611,7 @@ impl RackApp {
             if let Some((prev_json, action_name)) = self.undo_manager.undo(current_json) {
                 // Restore state
                 engine.clear();
-                if let Ok(_) = rack2_loader::load_from_json(&prev_json, &mut *engine) {
+                if rack2_loader::load_from_json(&prev_json, &mut engine).is_ok() {
                     self.status_msg = format!("Undone {}", action_name);
                     self.is_dirty = true;
                 } else {
@@ -631,7 +630,7 @@ impl RackApp {
         if let Ok(current_json) = serde_json::to_string(&current_patch) {
             if let Some((next_json, action_name)) = self.undo_manager.redo(current_json) {
                 engine.clear();
-                if let Ok(_) = rack2_loader::load_from_json(&next_json, &mut *engine) {
+                if rack2_loader::load_from_json(&next_json, &mut engine).is_ok() {
                     self.status_msg = format!("Redone {}", action_name);
                     self.is_dirty = true;
                 } else {
@@ -850,7 +849,7 @@ impl RackApp {
         // 3. Load modules at a temporary, far-away location (Row 10000)
         // This allows us to instantiate them, get their widths, and determine layout
         // without disturbing the existing modules or triggering collision shifts prematurely.
-        if let Ok(_) = rack2_loader::load_from_json_offset(&text, engine, 10000, 0) {
+        if rack2_loader::load_from_json_offset(&text, engine, 10000, 0).is_ok() {
             let num_modules_after = engine.num_modules();
 
             // 4. Collect info about new modules
@@ -1490,8 +1489,7 @@ impl eframe::App for RackApp {
 
                             // 4. Apply Push to visual_positions
                             let mut current_frontier = valid_hp + drag_w;
-                            for i in push_start_idx..row_modules.len() {
-                                let (mod_idx, hp, w) = row_modules[i];
+                            for &(mod_idx, hp, w) in row_modules.iter().skip(push_start_idx) {
                                 if hp < current_frontier {
                                     visual_positions[mod_idx] = (snap_row, current_frontier);
                                     current_frontier += w;

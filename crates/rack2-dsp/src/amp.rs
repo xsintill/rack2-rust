@@ -91,6 +91,12 @@ pub struct VCA {
     output_buffer: Vec<f32>,
 }
 
+impl Default for VCA {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl VCA {
     pub fn new() -> Self {
         Self {

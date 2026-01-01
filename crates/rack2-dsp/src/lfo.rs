@@ -14,6 +14,12 @@ pub struct LFO {
     reset_trigger: SchmittTrigger,
 }
 
+impl Default for LFO {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl LFO {
     pub fn new() -> Self {
         Self {

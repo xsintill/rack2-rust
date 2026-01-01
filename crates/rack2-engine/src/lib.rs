@@ -131,8 +131,8 @@ impl Engine {
         self.modules.get_mut(index)
     }
 
-    pub fn get_module(&self, index: usize) -> Option<&Box<dyn Module + Send>> {
-        self.modules.get(index)
+    pub fn get_module(&self, index: usize) -> Option<&(dyn Module + Send)> {
+        self.modules.get(index).map(|m| m.as_ref())
     }
 
     pub fn num_modules(&self) -> usize {
@@ -287,40 +287,38 @@ impl Engine {
             let src_idx = cable.from_module as usize;
             let dst_idx = cable.to_module as usize;
 
-            if src_idx < modules.len() && dst_idx < modules.len() {
-                if src_idx != dst_idx {
-                    let (src_mod, dst_mod) = if src_idx < dst_idx {
-                        let (left, right) = modules.split_at_mut(dst_idx);
-                        (&mut left[src_idx], &mut right[0])
-                    } else {
-                        let (left, right) = modules.split_at_mut(src_idx);
-                        (&mut right[0], &mut left[dst_idx])
-                    };
+            if src_idx < modules.len() && dst_idx < modules.len() && src_idx != dst_idx {
+                let (src_mod, dst_mod) = if src_idx < dst_idx {
+                    let (left, right) = modules.split_at_mut(dst_idx);
+                    (&mut left[src_idx], &mut right[0])
+                } else {
+                    let (left, right) = modules.split_at_mut(src_idx);
+                    (&mut right[0], &mut left[dst_idx])
+                };
 
-                    let src_port = cable.from_port as usize;
-                    let dst_port = cable.to_port as usize;
+                let src_port = cable.from_port as usize;
+                let dst_port = cable.to_port as usize;
 
-                    let src_channels = src_mod.get_output_channels(src_port);
+                let src_channels = src_mod.get_output_channels(src_port);
 
-                    if let Some(out_buf) = src_mod.get_output_buffer(src_port) {
-                        // Temp copy
-                        let temp_out = out_buf.to_vec();
+                if let Some(out_buf) = src_mod.get_output_buffer(src_port) {
+                    // Temp copy
+                    let temp_out = out_buf.to_vec();
 
-                        if let Some(in_buf) = dst_mod.get_input_buffer(dst_port) {
-                            // Calculate dst channels from buffer size
-                            let dst_channels = in_buf.len() / block_size;
-                            let channels_to_copy = std::cmp::min(src_channels, dst_channels);
+                    if let Some(in_buf) = dst_mod.get_input_buffer(dst_port) {
+                        // Calculate dst channels from buffer size
+                        let dst_channels = in_buf.len() / block_size;
+                        let channels_to_copy = std::cmp::min(src_channels, dst_channels);
 
-                            for c in 0..channels_to_copy {
-                                let start = c * block_size;
-                                let end = start + block_size;
+                        for c in 0..channels_to_copy {
+                            let start = c * block_size;
+                            let end = start + block_size;
 
-                                if end <= temp_out.len() && end <= in_buf.len() {
-                                    let src_slice = &temp_out[start..end];
-                                    let dst_slice = &mut in_buf[start..end];
-                                    for (s, d) in src_slice.iter().zip(dst_slice.iter_mut()) {
-                                        *d += *s;
-                                    }
+                            if end <= temp_out.len() && end <= in_buf.len() {
+                                let src_slice = &temp_out[start..end];
+                                let dst_slice = &mut in_buf[start..end];
+                                for (s, d) in src_slice.iter().zip(dst_slice.iter_mut()) {
+                                    *d += *s;
                                 }
                             }
                         }

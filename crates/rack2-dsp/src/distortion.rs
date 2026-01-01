@@ -8,6 +8,12 @@ pub struct Distortion {
     output_buffer: Vec<f32>,
 }
 
+impl Default for Distortion {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Distortion {
     pub fn new() -> Self {
         Self {

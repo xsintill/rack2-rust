@@ -104,9 +104,7 @@ pub mod realtime {
                                 written += to_write * 2;
                             } else {
                                 // Assume mono
-                                for i in 0..to_write {
-                                    data[written + i] = block[i];
-                                }
+                                data[written..(written + to_write)].copy_from_slice(&block[..to_write]);
                                 written += to_write;
                             }
                         }

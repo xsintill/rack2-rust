@@ -14,6 +14,12 @@ pub struct Sequencer {
     gate_timer: f32, // For gate duration
 }
 
+impl Default for Sequencer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Sequencer {
     pub fn new() -> Self {
         Self {
