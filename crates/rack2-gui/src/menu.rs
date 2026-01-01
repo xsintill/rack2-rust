@@ -689,8 +689,33 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             ui.label("Appearance");
 
             // UI theme
-            ui.menu_button(RichText::new("UI theme").color(Color32::RED), |ui| {
-                ui.label(RichText::new("Dark").color(Color32::RED));
+            let current_theme = if app.ui_theme == "light" {
+                "Light"
+            } else if app.ui_theme == "hcdark" {
+                "High Contrast"
+            } else {
+                "Dark"
+            };
+
+            ui.menu_button(format!("UI theme: {}", current_theme), |ui| {
+                if ui.radio_value(&mut app.ui_theme, "dark".to_string(), "Dark").clicked() {
+                    app.save_settings();
+                    RackApp::apply_theme(ctx, "dark");
+                    ui.close_menu();
+                }
+                if ui.radio_value(&mut app.ui_theme, "light".to_string(), "Light").clicked() {
+                    app.save_settings();
+                    RackApp::apply_theme(ctx, "light");
+                    ui.close_menu();
+                }
+                if ui
+                    .radio_value(&mut app.ui_theme, "hcdark".to_string(), "High Contrast")
+                    .clicked()
+                {
+                    app.save_settings();
+                    RackApp::apply_theme(ctx, "hcdark");
+                    ui.close_menu();
+                }
             });
 
             // Show tooltips

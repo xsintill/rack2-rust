@@ -13,6 +13,49 @@ pub enum MidiMessage {
     PitchBend { value: u16 },
 }
 
+impl MidiMessage {
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        if bytes.is_empty() {
+            return None;
+        }
+        let status = bytes[0] & 0xF0;
+        
+        match status {
+            0x90 => {
+                if bytes.len() >= 3 {
+                    Some(MidiMessage::NoteOn { note: bytes[1], velocity: bytes[2] })
+                } else {
+                    None
+                }
+            }
+            0x80 => {
+                if bytes.len() >= 3 {
+                    Some(MidiMessage::NoteOff { note: bytes[1] })
+                } else {
+                    None
+                }
+            }
+            0xB0 => {
+                if bytes.len() >= 3 {
+                    Some(MidiMessage::Cc { cc: bytes[1], value: bytes[2] })
+                } else {
+                    None
+                }
+            }
+            0xE0 => {
+                 if bytes.len() >= 3 {
+                    let lsb = bytes[1] as u16;
+                    let msb = bytes[2] as u16;
+                    Some(MidiMessage::PitchBend { value: (msb << 7) | lsb })
+                } else {
+                    None
+                }
+            }
+            _ => None
+        }
+    }
+}
+
 pub struct MidiInput {
     // Outputs
     cv_output: Vec<f32>,   // 1V/Oct

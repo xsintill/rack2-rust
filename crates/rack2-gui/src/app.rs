@@ -3,12 +3,13 @@ use crate::menu::show_menu_bar;
 use crate::module_renderer::draw_module;
 use crate::types::{CableAction, DragState, ModuleDragState, RenderContext};
 use directories::UserDirs;
-use eframe::egui::{self, Color32, Key, Pos2, Stroke};
+use eframe::egui::{self, Color32, Key, Pos2};
 use midir::{Ignore, MidiInput, MidiInputConnection};
 use rack2_audio::{realtime::CpalBackend, AudioBackend};
 use rack2_core::{graph::Graph, patch::Patch};
 use rack2_dsp::midi::{MidiMessage, MIDI_BUS};
 use rack2_engine::Engine;
+use rand::Rng;
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
@@ -21,15 +22,26 @@ struct AppSettings {
     ui_scale: f32,
     #[serde(default = "default_frame_rate")]
     frame_rate_limit: f32,
+    #[serde(default = "default_ui_theme")]
+    ui_theme: String,
 }
 
 fn default_frame_rate() -> f32 {
     60.0
 }
 
+fn default_ui_theme() -> String {
+    "dark".to_string()
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
-        Self { recent_files: Vec::new(), ui_scale: 0.0, frame_rate_limit: 60.0 }
+        Self {
+            recent_files: Vec::new(),
+            ui_scale: 0.0,
+            frame_rate_limit: 60.0,
+            ui_theme: "dark".to_string(),
+        }
     }
 }
 
@@ -133,6 +145,7 @@ pub struct RackApp {
     pub pending_zoom_to_fit: bool,
     pub ui_scale: f32,
     pub frame_rate_limit: f32,
+    pub ui_theme: String,
 }
 
 impl RackApp {
@@ -166,6 +179,7 @@ impl RackApp {
                 recent_files: self.recent_files.clone(),
                 ui_scale: self.ui_scale,
                 frame_rate_limit: self.frame_rate_limit,
+                ui_theme: self.ui_theme.clone(),
             };
             match serde_json::to_string_pretty(&settings) {
                 Ok(json) => {
@@ -206,6 +220,23 @@ impl RackApp {
             self.recent_files.truncate(10);
         }
         self.save_settings();
+    }
+
+    pub fn apply_theme(ctx: &egui::Context, theme: &str) {
+        let visuals = match theme {
+            "light" => egui::Visuals::light(),
+            "hcdark" => {
+                let mut v = egui::Visuals::dark();
+                v.widgets.noninteractive.bg_fill = Color32::BLACK;
+                v.widgets.inactive.bg_fill = Color32::from_gray(20);
+                v.widgets.hovered.bg_fill = Color32::from_gray(40);
+                v.widgets.active.bg_fill = Color32::from_gray(60);
+                v.selection.bg_fill = Color32::from_rgb(0, 100, 255);
+                v
+            }
+            _ => egui::Visuals::dark(),
+        };
+        ctx.set_visuals(visuals);
     }
 
     pub fn load_patch(&mut self, path: PathBuf) {
@@ -280,111 +311,6 @@ impl RackApp {
         }
     }
 
-    fn _copy_selection_old(&self) -> Option<String> {
-        let engine = self.engine.lock().unwrap();
-        let full_patch = engine.to_patch();
-        drop(engine); // Unlock early
-
-        if self.selected_modules.is_empty() {
-            return None;
-        }
-
-        let mut modules = Vec::new();
-        let mut cables = Vec::new();
-
-        // 1. Collect selected modules
-        for module_def in full_patch.modules {
-            if self.selected_modules.contains(&(module_def.id as usize)) {
-                modules.push(module_def);
-            }
-        }
-
-        // 2. Collect cables where BOTH ends are selected
-        for cable in full_patch.cables {
-            let src_selected = self.selected_modules.contains(&(cable.from_module as usize));
-            let dst_selected = self.selected_modules.contains(&(cable.to_module as usize));
-
-            if src_selected && dst_selected {
-                cables.push(cable);
-            }
-        }
-
-        let selection_patch = Patch { name: "Selection".to_string(), modules, cables };
-
-        serde_json::to_string_pretty(&selection_patch).ok()
-    }
-
-    fn _paste_from_text_old(&mut self, text: String) {
-        // 1. Deserialize
-        let mut patch: Patch = match serde_json::from_str(&text) {
-            Ok(p) => p,
-            Err(_) => {
-                self.status_msg = "Clipboard does not contain valid patch data".to_string();
-                return;
-            }
-        };
-
-        if patch.modules.is_empty() {
-            self.status_msg = "Clipboard patch is empty".to_string();
-            return;
-        }
-
-        // 2. Normalize positions (find min row/hp)
-        let mut min_row = usize::MAX;
-        let mut min_hp = usize::MAX;
-
-        for m in &patch.modules {
-            if m.row < min_row {
-                min_row = m.row;
-            }
-            if m.position < min_hp {
-                min_hp = m.position;
-            }
-        }
-
-        // Avoid underflow if empty (checked above)
-        for m in &mut patch.modules {
-            m.row = m.row.saturating_sub(min_row);
-            m.position = m.position.saturating_sub(min_hp);
-        }
-
-        // 3. Calculate target position
-        let engine_arc = self.engine.clone();
-        let mut engine = engine_arc.lock().unwrap();
-        let num_modules_before = engine.num_modules();
-
-        let mut max_row = 0;
-        let mut max_height_in_last_row = 0;
-
-        // Find bottom-most module
-        for (r, _) in engine.module_positions.iter() {
-            if *r > max_row {
-                max_row = *r;
-                max_height_in_last_row = 1; // Default height
-            } else if *r == max_row {
-                max_height_in_last_row = 1;
-            }
-        }
-
-        let start_row =
-            if engine.modules().is_empty() { 0 } else { max_row + max_height_in_last_row + 1 };
-
-        // 4. Serialize back to string for loader
-        if let Ok(json) = serde_json::to_string(&patch) {
-            if rack2_loader::load_from_json_offset(&json, &mut engine, start_row, 0).is_ok() {
-                let num_modules_after = engine.num_modules();
-                self.selected_modules.clear();
-                for i in num_modules_before..num_modules_after {
-                    self.selected_modules.insert(i);
-                }
-                self.status_msg = "Pasted selection".to_string();
-                self.is_dirty = true;
-            } else {
-                self.status_msg = "Failed to load pasted patch".to_string();
-            }
-        }
-    }
-
     pub fn save_autosave(&self) {
         if let Some(path) = Self::get_autosave_path() {
             let engine = self.engine.lock().unwrap();
@@ -406,11 +332,15 @@ impl RackApp {
         let recent_files = settings.recent_files;
         let ui_scale = settings.ui_scale;
         let frame_rate_limit = settings.frame_rate_limit;
+        let ui_theme = settings.ui_theme;
 
         // Apply UI scale
         if ui_scale > 0.0 {
             cc.egui_ctx.set_pixels_per_point(ui_scale);
         }
+
+        // Apply UI theme
+        Self::apply_theme(&cc.egui_ctx, &ui_theme);
 
         // Try to load autosave first
         let mut current_path = None;
@@ -505,46 +435,38 @@ impl RackApp {
                 midi_in.ignore(Ignore::None);
                 let ports = midi_in.ports();
                 if let Some(port) = ports.first() {
-                    let name = midi_in.port_name(port).unwrap_or("Unknown".to_string());
-                    midi_port_name = format!("Connected: {}", name);
-
-                    let conn = midi_in.connect(
+                    midi_port_name = midi_in.port_name(port).unwrap_or("Unknown".to_string());
+                    match midi_in.connect(
                         port,
-                        "rack2-rust-in",
+                        "rack2-rust-input",
                         move |_stamp, message, _| {
-                            if message.len() >= 3 {
-                                let status = message[0] & 0xF0;
-                                let data1 = message[1];
-                                let data2 = message[2];
-
-                                let msg = match status {
-                                    0x90 => {
-                                        Some(MidiMessage::NoteOn { note: data1, velocity: data2 })
-                                    }
-                                    0x80 => Some(MidiMessage::NoteOff { note: data1 }),
-                                    0xB0 => Some(MidiMessage::Cc { cc: data1, value: data2 }),
-                                    _ => None,
-                                };
-
-                                if let Some(m) = msg {
-                                    let _ = MIDI_BUS.0.send(m);
-                                }
+                            // Send MIDI message to DSP engine
+                            // We need a way to send it to the engine.
+                            // The engine is in a Mutex<Arc>.
+                            // We can use a channel or a global bus.
+                            // For now, let's use the MIDI_BUS global.
+                            if let Some(msg) = MidiMessage::from_bytes(message) {
+                                let _ = MIDI_BUS.0.send(msg);
                             }
                         },
                         (),
-                    );
-
-                    if let Ok(c) = conn {
-                        midi_in_conn = Some(c);
-                    } else {
-                        midi_port_name = format!("Failed to connect to {}", name);
+                    ) {
+                        Ok(conn) => {
+                            println!("MIDI connected to {}", midi_port_name);
+                            midi_in_conn = Some(conn);
+                        }
+                        Err(e) => {
+                            eprintln!("MIDI connect error: {}", e);
+                            midi_port_name = format!("Error: {}", e);
+                        }
                     }
                 } else {
-                    midi_port_name = "No MIDI ports found".to_string();
+                    midi_port_name = "No MIDI ports".to_string();
                 }
             }
             Err(e) => {
-                midi_port_name = format!("MIDI Init Error: {}", e);
+                eprintln!("MIDI init error: {}", e);
+                midi_port_name = format!("Error: {}", e);
             }
         }
 
@@ -554,7 +476,7 @@ impl RackApp {
             status_msg,
             current_path,
             is_dirty,
-            app_name: "Rack 2 Rust".to_string(),
+            app_name: "Rack2 Rust".to_string(),
             version: "0.1.0".to_string(),
             _midi_in: midi_in_conn,
             midi_port_name,
@@ -580,42 +502,195 @@ impl RackApp {
             pending_zoom_to_fit: false,
             ui_scale,
             frame_rate_limit,
+            ui_theme,
         }
     }
 
-    #[allow(dead_code)]
+    pub fn copy_selection(&self) -> Option<String> {
+        let engine = self.engine.lock().unwrap();
+        let full_patch = engine.to_patch();
+        drop(engine);
+
+        if self.selected_modules.is_empty() {
+            return None;
+        }
+
+        let mut cables = Vec::new();
+
+        // 1. Collect selected modules (and build ID map for remapping)
+        // We need to re-index modules from 0..N for the clipboard patch.
+        let mut old_id_to_new_id = HashMap::new();
+        let mut new_modules = Vec::new();
+
+        for (i, module_def) in full_patch.modules.iter().enumerate() {
+            if self.selected_modules.contains(&i) {
+                let new_id = new_modules.len();
+                old_id_to_new_id.insert(i, new_id);
+                new_modules.push(module_def.clone());
+            }
+        }
+
+        // 2. Collect cables where BOTH ends are selected, and REMAP IDs
+        for cable in full_patch.cables {
+            let src_idx = cable.from_module as usize;
+            let dst_idx = cable.to_module as usize;
+
+            if let (Some(&new_src), Some(&new_dst)) =
+                (old_id_to_new_id.get(&src_idx), old_id_to_new_id.get(&dst_idx))
+            {
+                let mut new_cable = cable.clone();
+                new_cable.from_module = new_src as u32; // Patch uses u64 for IDs? struct says u64
+                new_cable.to_module = new_dst as u32;
+                cables.push(new_cable);
+            }
+        }
+
+        let selection_patch = Patch { name: "Selection".to_string(), modules: new_modules, cables };
+
+        serde_json::to_string_pretty(&selection_patch).ok()
+    }
+
+    pub fn paste_from_text(&mut self, text: String, target_pos: Option<(usize, usize)>) {
+        // 1. Deserialize
+        let mut patch: Patch = match serde_json::from_str(&text) {
+            Ok(p) => p,
+            Err(_) => {
+                self.status_msg = "Clipboard does not contain valid patch data".to_string();
+                return;
+            }
+        };
+
+        if patch.modules.is_empty() {
+            self.status_msg = "Clipboard patch is empty".to_string();
+            return;
+        }
+
+        // 2. Normalize positions (find min row/hp)
+        let mut min_row = usize::MAX;
+        let mut min_hp = usize::MAX;
+
+        for m in &patch.modules {
+            if m.row < min_row {
+                min_row = m.row;
+            }
+            if m.position < min_hp {
+                min_hp = m.position;
+            }
+        }
+
+        // Normalize to (0,0) relative
+        for m in &mut patch.modules {
+            m.row = m.row.saturating_sub(min_row);
+            m.position = m.position.saturating_sub(min_hp);
+        }
+
+        // 3. Calculate target position
+        let engine_arc = self.engine.clone();
+        let mut engine = engine_arc.lock().unwrap();
+        let num_modules_before = engine.num_modules();
+
+        let (start_row, start_hp) = if let Some((t_row, t_hp)) = target_pos {
+            (t_row, t_hp)
+        } else {
+            // Default placement (below existing)
+            let mut max_row = 0;
+            let mut max_height_in_last_row = 0;
+
+            for (r, _) in engine.module_positions.iter() {
+                if *r > max_row {
+                    max_row = *r;
+                    max_height_in_last_row = 1;
+                } else if *r == max_row {
+                    max_height_in_last_row = 1;
+                }
+            }
+
+            let r =
+                if engine.modules().is_empty() { 0 } else { max_row + max_height_in_last_row + 1 };
+            (r, 0)
+        };
+
+        // 4. Serialize back to string for loader
+        if let Ok(json) = serde_json::to_string(&patch) {
+            if rack2_loader::load_from_json_offset(&json, &mut engine, start_row, start_hp).is_ok()
+            {
+                let num_modules_after = engine.num_modules();
+                self.selected_modules.clear();
+                for i in num_modules_before..num_modules_after {
+                    self.selected_modules.insert(i);
+                }
+                self.status_msg = "Pasted selection".to_string();
+                self.is_dirty = true;
+            } else {
+                self.status_msg = "Failed to load pasted patch".to_string();
+            }
+        }
+    }
+
+    pub fn duplicate_selection(&mut self, with_cables: bool) {
+        if self.selected_modules.is_empty() {
+            return;
+        }
+
+        // 1. Copy (get JSON)
+        if let Some(json) = self.copy_selection() {
+            // 2. Deserialize to modify if needed (e.g. strip cables if !with_cables)
+            // But copy_selection already copies cables between selected modules.
+            // If with_cables is false, we should remove cables from the JSON/Patch.
+
+            let mut patch: Patch = serde_json::from_str(&json).unwrap();
+
+            if !with_cables {
+                patch.cables.clear();
+            }
+
+            // 3. Paste (using logic to place efficiently)
+            // For duplication, VCV Rack usually places them shifted slightly or below.
+            // If we use `paste_from_text` with None, it places below.
+            // Let's use that for now.
+            // Or if we want "smart duplicate" (shift right if space, else down), that's more complex.
+            // Standard "Paste" logic puts it at the bottom.
+            // Let's stick to standard paste logic for now.
+
+            // Re-serialize
+            let new_json = serde_json::to_string(&patch).unwrap();
+            self.paste_from_text(new_json, None);
+            self.status_msg = "Duplicated selection".to_string();
+        }
+    }
+
+    pub fn select_all(&mut self) {
+        let engine = self.engine.lock().unwrap();
+        let count = engine.num_modules();
+        drop(engine);
+
+        self.selected_modules.clear();
+        for i in 0..count {
+            self.selected_modules.insert(i);
+        }
+    }
+
     pub fn push_undo_state(&mut self, action_name: &str) {
         let engine = self.engine.lock().unwrap();
         let patch = engine.to_patch();
+        drop(engine);
         if let Ok(json) = serde_json::to_string(&patch) {
             self.undo_manager.push_state(json, action_name.to_string());
         }
     }
 
-    #[allow(dead_code)]
-    pub fn push_undo_state_from_patch(
-        &mut self,
-        patch: &rack2_core::patch::Patch,
-        action_name: &str,
-    ) {
-        if let Ok(json) = serde_json::to_string(patch) {
-            self.undo_manager.push_state(json, action_name.to_string());
-        }
-    }
-
     pub fn undo(&mut self) {
-        let mut engine = self.engine.lock().unwrap();
+        let engine_arc = self.engine.clone();
+        let mut engine = engine_arc.lock().unwrap();
         let current_patch = engine.to_patch();
-
         if let Ok(current_json) = serde_json::to_string(&current_patch) {
-            if let Some((prev_json, action_name)) = self.undo_manager.undo(current_json) {
-                // Restore state
+            if let Some((prev_json, action)) = self.undo_manager.undo(current_json) {
                 engine.clear();
                 if rack2_loader::load_from_json(&prev_json, &mut engine).is_ok() {
-                    self.status_msg = format!("Undone {}", action_name);
+                    self.status_msg = format!("Undo: {}", action);
                     self.is_dirty = true;
                 } else {
-                    self.status_msg = "Undo failed".to_string();
+                    self.status_msg = "Undo failed to load state".to_string();
                 }
             } else {
                 self.status_msg = "Nothing to undo".to_string();
@@ -624,17 +699,17 @@ impl RackApp {
     }
 
     pub fn redo(&mut self) {
-        let mut engine = self.engine.lock().unwrap();
+        let engine_arc = self.engine.clone();
+        let mut engine = engine_arc.lock().unwrap();
         let current_patch = engine.to_patch();
-
         if let Ok(current_json) = serde_json::to_string(&current_patch) {
-            if let Some((next_json, action_name)) = self.undo_manager.redo(current_json) {
+            if let Some((next_json, action)) = self.undo_manager.redo(current_json) {
                 engine.clear();
                 if rack2_loader::load_from_json(&next_json, &mut engine).is_ok() {
-                    self.status_msg = format!("Redone {}", action_name);
+                    self.status_msg = format!("Redo: {}", action);
                     self.is_dirty = true;
                 } else {
-                    self.status_msg = "Redo failed".to_string();
+                    self.status_msg = "Redo failed to load state".to_string();
                 }
             } else {
                 self.status_msg = "Nothing to redo".to_string();
@@ -642,46 +717,30 @@ impl RackApp {
         }
     }
 
-    pub fn select_all(&mut self) {
-        let engine = self.engine.lock().unwrap();
-        let num_modules = engine.num_modules();
-        drop(engine);
-
-        self.selected_modules.clear();
-        for i in 0..num_modules {
-            self.selected_modules.insert(i);
-        }
-    }
-
-    pub fn deselect_all(&mut self) {
-        self.selected_modules.clear();
-    }
-
     pub fn delete_selection(&mut self) {
+        let engine_arc = self.engine.clone();
+        let mut engine = engine_arc.lock().unwrap();
         if self.selected_modules.is_empty() {
             return;
         }
 
-        // 1. Save state for undo
-        let mut engine = self.engine.lock().unwrap();
+        // Push undo
         let patch = engine.to_patch();
         if let Ok(json) = serde_json::to_string(&patch) {
             self.undo_manager.push_state(json, "delete selection".to_string());
         }
 
-        // 2. Sort selected indices in descending order to avoid index shift issues
+        // Convert set to sorted vec (descending) to avoid index shift issues
         let mut indices: Vec<usize> = self.selected_modules.iter().cloned().collect();
         indices.sort_by(|a, b| b.cmp(a));
 
-        // 3. Remove modules
-        for index in indices {
-            engine.remove_module(index);
+        for idx in indices {
+            engine.remove_module(idx);
         }
 
-        // 4. Clear selection and update status
         self.selected_modules.clear();
-        self.status_msg = "Deleted selection".to_string();
         self.is_dirty = true;
+        self.status_msg = "Deleted selection".to_string();
     }
 
     pub fn initialize_selection(&mut self) {
@@ -689,27 +748,37 @@ impl RackApp {
             return;
         }
 
-        let mut engine = self.engine.lock().unwrap();
-
-        // Save state for undo
-        let patch = engine.to_patch();
-        if let Ok(json) = serde_json::to_string(&patch) {
-            self.undo_manager.push_state(json, "initialize selection".to_string());
+        // Push undo state
+        {
+            let engine = self.engine.lock().unwrap();
+            let patch = engine.to_patch();
+            if let Ok(json) = serde_json::to_string(&patch) {
+                self.undo_manager.push_state(json, "initialize selection".to_string());
+            }
         }
 
-        for &mod_idx in &self.selected_modules {
-            if let Some(module) = engine.get_module_mut(mod_idx) {
-                let name = module.name();
-                if let Some(default_module) = rack2_loader::create_module(name) {
+        let mut engine = self.engine.lock().unwrap();
+        let mut changed = false;
+
+        for &idx in &self.selected_modules {
+            if let Some(module) = engine.modules_mut().get_mut(idx) {
+                let kind = module.name().to_string();
+                if let Some(default_module) = rack2_loader::create_module(&kind) {
                     for i in 0..module.num_params() {
-                        let val = default_module.get_param(i);
-                        module.set_param(i, val);
+                        let default_val = default_module.get_param(i);
+                        if (module.get_param(i) - default_val).abs() > 0.0001 {
+                            module.set_param(i, default_val);
+                            changed = true;
+                        }
                     }
                 }
             }
         }
-        self.status_msg = "Initialized selected modules".to_string();
-        self.is_dirty = true;
+
+        if changed {
+            self.is_dirty = true;
+            self.status_msg = "Initialized selection".to_string();
+        }
     }
 
     pub fn randomize_selection(&mut self) {
@@ -717,256 +786,35 @@ impl RackApp {
             return;
         }
 
+        // Push undo state
+        {
+            let engine = self.engine.lock().unwrap();
+            let patch = engine.to_patch();
+            if let Ok(json) = serde_json::to_string(&patch) {
+                self.undo_manager.push_state(json, "randomize selection".to_string());
+            }
+        }
+
         let mut engine = self.engine.lock().unwrap();
-
-        // Save state for undo
-        let patch = engine.to_patch();
-        if let Ok(json) = serde_json::to_string(&patch) {
-            self.undo_manager.push_state(json, "randomize selection".to_string());
-        }
-
-        use rand::Rng;
         let mut rng = rand::rng();
+        let mut changed = false;
 
-        for &mod_idx in &self.selected_modules {
-            if let Some(module) = engine.get_module_mut(mod_idx) {
+        for &idx in &self.selected_modules {
+            if let Some(module) = engine.modules_mut().get_mut(idx) {
                 for i in 0..module.num_params() {
-                    // Use param_range from Module trait
                     let range = module.param_range(i);
-                    let val = rng.random_range(range);
+                    let min = *range.start();
+                    let max = *range.end();
+                    let val = rng.random_range(min..=max);
                     module.set_param(i, val);
-                }
-            }
-        }
-        self.status_msg = "Randomized selected modules".to_string();
-        self.is_dirty = true;
-    }
-
-    pub fn copy_selection(&self) -> Option<String> {
-        let engine = self.engine.lock().unwrap();
-        let full_patch = engine.to_patch();
-        drop(engine); // Unlock early
-
-        if self.selected_modules.is_empty() {
-            return None;
-        }
-
-        let mut modules = Vec::new();
-        let mut cables = Vec::new();
-
-        // 1. Collect selected modules
-        for module_def in full_patch.modules {
-            if self.selected_modules.contains(&(module_def.id as usize)) {
-                modules.push(module_def);
-            }
-        }
-
-        // 2. Collect cables where BOTH ends are selected
-        for cable in full_patch.cables {
-            let src_selected = self.selected_modules.contains(&(cable.from_module as usize));
-            let dst_selected = self.selected_modules.contains(&(cable.to_module as usize));
-
-            if src_selected && dst_selected {
-                cables.push(cable);
-            }
-        }
-
-        let selection_patch = Patch { name: "Selection".to_string(), modules, cables };
-
-        serde_json::to_string_pretty(&selection_patch).ok()
-    }
-
-    pub fn duplicate_selection(&mut self, with_cables: bool) {
-        let engine_arc = self.engine.clone();
-        let mut engine = engine_arc.lock().unwrap();
-        let full_patch = engine.to_patch();
-        // Keep engine locked for paste_with_engine
-
-        if self.selected_modules.is_empty() {
-            self.status_msg = "No modules selected".to_string();
-            return;
-        }
-
-        let mut modules = Vec::new();
-        let mut cables = Vec::new();
-
-        // 1. Collect selected modules
-        for module_def in full_patch.modules {
-            if self.selected_modules.contains(&(module_def.id as usize)) {
-                modules.push(module_def);
-            }
-        }
-
-        // 2. Collect cables if requested
-        if with_cables {
-            for cable in full_patch.cables {
-                let src_selected = self.selected_modules.contains(&(cable.from_module as usize));
-                let dst_selected = self.selected_modules.contains(&(cable.to_module as usize));
-
-                if src_selected && dst_selected {
-                    cables.push(cable);
+                    changed = true;
                 }
             }
         }
 
-        let selection_patch = Patch { name: "Selection".to_string(), modules, cables };
-
-        if let Ok(json) = serde_json::to_string(&selection_patch) {
-            self.paste_with_engine(&mut engine, json, None);
-            if with_cables {
-                self.status_msg = "Duplicated with cables".to_string();
-            } else {
-                self.status_msg = "Duplicated".to_string();
-            }
-        }
-    }
-
-    pub fn paste_from_text(&mut self, text: String, target_pos: Option<(usize, usize)>) {
-        let engine_arc = self.engine.clone();
-        let mut engine = engine_arc.lock().unwrap();
-        self.paste_with_engine(&mut engine, text, target_pos);
-    }
-
-    pub fn paste_with_engine(
-        &mut self,
-        engine: &mut Engine,
-        text: String,
-        target_pos: Option<(usize, usize)>,
-    ) {
-        // 1. Deserialize to check validity
-        if let Ok(patch) = serde_json::from_str::<Patch>(&text) {
-            if patch.modules.is_empty() {
-                self.status_msg = "Clipboard patch is empty".to_string();
-                return;
-            }
-        } else {
-            self.status_msg = "Clipboard does not contain valid patch data".to_string();
-            return;
-        }
-
-        let num_modules_before = engine.num_modules();
-
-        // 3. Load modules at a temporary, far-away location (Row 10000)
-        // This allows us to instantiate them, get their widths, and determine layout
-        // without disturbing the existing modules or triggering collision shifts prematurely.
-        if rack2_loader::load_from_json_offset(&text, engine, 10000, 0).is_ok() {
-            let num_modules_after = engine.num_modules();
-
-            // 4. Collect info about new modules
-            // We need to know their "original" intended positions (subtracting the 10000 offset)
-            struct NewModuleInfo {
-                index: usize,
-                original_row: usize,
-                original_hp: usize,
-                width: usize,
-            }
-
-            let mut new_modules = Vec::new();
-            let mut min_row = usize::MAX;
-            let mut min_hp = usize::MAX;
-
-            for i in num_modules_before..num_modules_after {
-                let (r, hp) = engine.module_positions[i];
-                let width = engine.modules()[i].hp();
-                // Recover original row
-                let original_row = r.saturating_sub(10000);
-
-                if original_row < min_row {
-                    min_row = original_row;
-                }
-                if hp < min_hp {
-                    min_hp = hp;
-                }
-
-                new_modules.push(NewModuleInfo { index: i, original_row, original_hp: hp, width });
-            }
-
-            // 5. Find valid placement
-            if let Some((target_row, target_hp)) = target_pos {
-                // MOUSE PASTE: Shift to target position
-                for new_mod in &new_modules {
-                    let rel_row = new_mod.original_row.saturating_sub(min_row);
-                    let rel_hp = new_mod.original_hp.saturating_sub(min_hp);
-
-                    let final_row = target_row + rel_row;
-                    let final_hp = target_hp + rel_hp;
-
-                    engine.set_module_position(new_mod.index, final_row, final_hp);
-                }
-            } else {
-                // DUPLICATE / AUTO PASTE
-                let mut hp_shift = 0;
-                let mut valid = false;
-
-                // Safety limit
-                while !valid && hp_shift < 10000 {
-                    valid = true;
-                    let mut max_collision_end = 0;
-
-                    for new_mod in &new_modules {
-                        let target_row = new_mod.original_row;
-                        let target_hp = new_mod.original_hp + hp_shift;
-                        let target_width = new_mod.width;
-
-                        // Check against OLD modules
-                        for old_idx in 0..num_modules_before {
-                            let (old_row, old_hp) = engine.module_positions[old_idx];
-
-                            if old_row == target_row {
-                                let old_width = engine.modules()[old_idx].hp();
-
-                                // Interval intersection: [start1, end1) vs [start2, end2)
-                                let start1 = target_hp;
-                                let end1 = target_hp + target_width;
-                                let start2 = old_hp;
-                                let end2 = old_hp + old_width;
-
-                                if start1 < end2 && start2 < end1 {
-                                    // Collision
-                                    valid = false;
-                                    // We need to shift so that start1 >= end2
-                                    // original_hp + new_shift >= end2
-                                    // new_shift >= end2 - original_hp
-                                    let needed_shift = end2.saturating_sub(new_mod.original_hp);
-                                    if needed_shift > max_collision_end {
-                                        max_collision_end = needed_shift;
-                                    }
-                                }
-                            }
-                        }
-                        if !valid {
-                            break;
-                        }
-                    }
-
-                    if !valid {
-                        if max_collision_end > hp_shift {
-                            hp_shift = max_collision_end;
-                        } else {
-                            hp_shift += 1;
-                        }
-                    }
-                }
-
-                // Move modules to final positions
-                for new_mod in &new_modules {
-                    engine.set_module_position(
-                        new_mod.index,
-                        new_mod.original_row,
-                        new_mod.original_hp + hp_shift,
-                    );
-                }
-            }
-
-            // 7. Update Selection
-            self.selected_modules.clear();
-            for i in num_modules_before..num_modules_after {
-                self.selected_modules.insert(i);
-            }
-            self.status_msg = "Pasted selection".to_string();
+        if changed {
             self.is_dirty = true;
-        } else {
-            self.status_msg = "Failed to load pasted patch".to_string();
+            self.status_msg = "Randomized selection".to_string();
         }
     }
 
@@ -1058,6 +906,11 @@ impl RackApp {
         } else {
             "Unbypassed selection".to_string()
         };
+    }
+
+    pub fn deselect_all(&mut self) {
+        self.selected_modules.clear();
+        self.selected_cable = None;
     }
 }
 
@@ -1394,7 +1247,7 @@ impl eframe::App for RackApp {
 
                     // Snapshot cables to avoid borrowing engine inside the loop
                     let cables_snapshot = engine.cables().to_vec();
-                    let mut visual_positions = engine.module_positions.clone();
+                    let visual_positions = engine.module_positions.clone();
 
                     let mut cable_actions = Vec::new();
 
@@ -1403,378 +1256,65 @@ impl eframe::App for RackApp {
                         self.module_drag = None;
                     }
 
-                    // Check for delete key
-                    if let Some(drag) = &self.module_drag {
-                        if ui.input(|i| {
-                            i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)
-                        }) {
-                            // Save state before deleting
-                            let patch = engine.to_patch();
-                            // Push undo state using a helper that doesn't lock engine again
-                            // But `push_undo_state_from_patch` is on `self`, and we have borrowed `self` in `drag`?
-                            // Wait, `self.module_drag` is a field. We are in `update` method on `&mut self`.
-                            // `engine` is a local variable (MutexGuard).
-                            // We can't call `self.push_undo_state_from_patch` because `self` is borrowed?
-                            // Actually `self.engine.lock()` borrows `self.engine`.
-                            // We need to release `self` borrow if we want to call method on `self`.
-                            // But we are inside a big closure? No, we are in `update`.
-
-                            // The error was: `let mut engine = self.engine.lock().unwrap();`
-                            // Then `self.push_undo_state()` tries to lock `self.engine` again -> DEADLOCK or Error.
-                            // `push_undo_state_from_patch` just uses `self.undo_manager`.
-                            // So we need to call `self.undo_manager.push_state(json)`.
-                            // But `self.undo_manager` is on `self`.
-                            // We can access `self.undo_manager` if we don't have a mutable borrow on `self` conflicting with `engine` lock?
-                            // `engine` is `self.engine`. `undo_manager` is `self.undo_manager`. Distinct fields.
-                            // But Rust borrow checker might see `self` borrow.
-                            // Let's see: `let mut engine = self.engine.lock().unwrap();` borrows `self.engine` (or `self`?).
-                            // If we use `self.undo_manager`, it should be fine due to splitting borrows,
-                            // UNLESS we are calling a method on `self`.
-
-                            if let Ok(json) = serde_json::to_string(&patch) {
-                                self.undo_manager.push_state(json, "delete module".to_string());
-                            }
-
-                            engine.remove_module(drag.index);
-                            self.module_drag = None;
-                            self.is_dirty = true;
-                        }
-                    }
-
-                    // Logic to resolve drag collisions and calculate valid drop spot
-                    let mut drop_spot = None; // (row, hp)
-
-                    if let Some(d_idx) = self.module_drag.as_ref().map(|d| d.index) {
-                        if let Some(drag) = &self.module_drag {
-                            let mouse_pos =
-                                ui.input(|i| i.pointer.hover_pos()).unwrap_or(start_pos);
-                            let new_pos = mouse_pos + drag.offset;
-                            let rel_pos = new_pos - start_pos;
-                            let snap_hp = (rel_pos.x / hp_width).round().max(0.0) as usize;
-                            let snap_row = (rel_pos.y / row_height).round().max(0.0) as usize;
-
-                            let drag_w = engine.modules()[d_idx].hp();
-
-                            // 1. Collect modules in the target row (excluding dragged)
-                            let mut row_modules: Vec<(usize, usize, usize)> = visual_positions
-                                .iter()
-                                .enumerate()
-                                .filter(|(i, (r, _))| *i != d_idx && *r == snap_row)
-                                .map(|(i, (_, p))| (i, *p, engine.modules()[i].hp()))
-                                .collect();
-
-                            // Sort by HP position
-                            row_modules.sort_by_key(|k| k.1);
-
-                            // 2. Determine Insertion Point (Push Start) based on Midpoint
-                            let mut push_start_idx = row_modules.len();
-                            for (idx, (_mod_idx, hp, w)) in row_modules.iter().enumerate() {
-                                let center_hp = *hp as f32 + *w as f32 / 2.0;
-                                if (snap_hp as f32) < center_hp {
-                                    push_start_idx = idx;
-                                    break;
-                                }
-                            }
-
-                            // 3. Constrain Drop HP (Prevent overlap with left neighbor)
-                            let mut valid_hp = snap_hp;
-                            if push_start_idx > 0 {
-                                let (_, prev_hp, prev_w) = row_modules[push_start_idx - 1];
-                                if valid_hp < prev_hp + prev_w {
-                                    valid_hp = prev_hp + prev_w;
-                                }
-                            }
-
-                            drop_spot = Some((snap_row, valid_hp));
-
-                            // 4. Apply Push to visual_positions
-                            let mut current_frontier = valid_hp + drag_w;
-                            for &(mod_idx, hp, w) in row_modules.iter().skip(push_start_idx) {
-                                if hp < current_frontier {
-                                    visual_positions[mod_idx] = (snap_row, current_frontier);
-                                    current_frontier += w;
-                                } else {
-                                    // No more collisions, but we must update current_frontier for checking next
-                                    current_frontier = hp + w;
-                                }
-                            }
-                        }
-                    }
-
-                    // Calculate content size based on VISUAL positions
-                    let mut max_hp = 0;
-                    let mut max_row = 0;
-                    for (i, (row, hp)) in visual_positions.iter().enumerate() {
-                        if i < engine.modules().len() {
-                            let w = engine.modules()[i].hp();
-                            if *row > max_row {
-                                max_row = *row;
-                            }
-                            if hp + w > max_hp {
-                                max_hp = hp + w;
-                            }
-                        }
-                    }
-                    // Ensure drop spot is covered
-                    if let Some((r, h)) = drop_spot {
-                        if let Some(d_idx) = self.module_drag.as_ref().map(|d| d.index) {
-                            let w = engine.modules()[d_idx].hp();
-                            if r > max_row {
-                                max_row = r;
-                            }
-                            if h + w > max_hp {
-                                max_hp = h + w;
-                            }
-                        }
-                    }
-
-                    let content_width = (max_hp as f32 * hp_width).max(800.0) + 100.0;
-                    let content_height = ((max_row + 1) as f32 * row_height).max(600.0) + 200.0;
-
-                    let bg_response = ui.allocate_rect(
-                        egui::Rect::from_min_size(
-                            start_pos,
-                            egui::vec2(content_width, content_height),
-                        ),
-                        egui::Sense::click_and_drag(),
-                    );
-
-                    // Background Click - Clear Selection
-                    if bg_response.clicked() {
-                        self.selected_modules.clear();
-                    }
-
-                    // Background Drag - Selection Rectangle
-                    if bg_response.drag_started() {
-                        if let Some(pos) = bg_response.interact_pointer_pos() {
-                            self.selection_drag_start = Some(pos);
-                        }
-                    }
-
-                    let dragged_idx = self.module_drag.as_ref().map(|d| d.index);
                     let mut undo_param_change = None;
-                    let bypass_states = engine.module_bypassed.clone();
 
-                    // Pass 1: Render Non-Dragged Modules using VISUAL POSITIONS
+                    let mut ctx = RenderContext {
+                        zoom: self.zoom,
+                        module_drag: &mut self.module_drag,
+                        port_locations: &mut port_locations,
+                        hovered_port: &mut self.hovered_port,
+                        port_interaction_active: &mut self.port_interaction_active,
+                        cables_snapshot: &cables_snapshot,
+                        cable_actions: &mut cable_actions,
+                        drag_state: &mut self.drag_state,
+                        drag_success: &mut self.drag_success,
+                        selected_cable: &mut self.selected_cable,
+                        is_dirty: &mut self.is_dirty,
+                        visual_positions: &visual_positions,
+                        undo_param_change: &mut undo_param_change,
+                    };
+
                     for (i, module) in engine.modules_mut().iter_mut().enumerate() {
-                        if Some(i) == dragged_idx {
-                            continue;
-                        }
-
                         if let Some(&(row, hp)) = visual_positions.get(i) {
-                            let pos = start_pos
-                                + egui::vec2(hp as f32 * hp_width, row as f32 * row_height);
-                            let width = module.hp() as f32 * hp_width;
+                            let pos = if let Some(drag) = ctx.module_drag.as_ref() {
+                                if drag.index == i {
+                                    // If dragging, use cursor pos + offset
+                                    ui.input(|i| i.pointer.hover_pos().unwrap_or(start_pos))
+                                        - drag.offset
+                                } else {
+                                    start_pos
+                                        + egui::vec2(hp as f32 * hp_width, row as f32 * row_height)
+                                }
+                            } else {
+                                start_pos
+                                    + egui::vec2(hp as f32 * hp_width, row as f32 * row_height)
+                            };
+
                             let rect = egui::Rect::from_min_size(
                                 pos,
-                                egui::vec2(width, row_height - 10.0),
+                                egui::vec2(module.hp() as f32 * hp_width, row_height),
                             );
 
-                            let mut render_ctx = RenderContext {
-                                module_drag: &mut self.module_drag,
-                                drag_state: &mut self.drag_state,
-                                cable_actions: &mut cable_actions,
-                                port_locations: &mut port_locations,
-                                port_interaction_active: &mut self.port_interaction_active,
-                                hovered_port: &mut self.hovered_port,
-                                selected_cable: &mut self.selected_cable,
-                                drag_success: &mut self.drag_success,
-                                cables_snapshot: &cables_snapshot,
-                                visual_positions: &visual_positions,
-                                zoom,
-                                is_dirty: &mut self.is_dirty,
-                                undo_param_change: &mut undo_param_change,
-                            };
+                            let is_dragged = ctx.module_drag.as_ref().is_some_and(|d| d.index == i);
 
-                            let is_bypassed = bypass_states.get(i).copied().unwrap_or(false);
-                            draw_module(
-                                ui,
-                                i,
-                                module.as_mut(),
-                                rect,
-                                false,
-                                is_bypassed,
-                                &mut render_ctx,
-                            );
+                            draw_module(ui, i, module.as_mut(), rect, is_dragged, false, &mut ctx);
+                        }
+                    }
 
-                            // Draw selection outline if selected
-                            if self.selected_modules.contains(&i) {
-                                ui.painter().rect_stroke(
-                                    rect,
-                                    5.0,
-                                    egui::Stroke::new(2.0, Color32::from_rgb(0, 255, 255)), // Cyan selection color
-                                );
+                    // Handle actions
+                    for action in cable_actions {
+                        match action {
+                            CableAction::Add(fm, fp, tm, tp) => {
+                                engine.add_cable(fm, fp, tm, tp);
                             }
-
-                            // Handle click to select
-                            if ui.input(|inp| inp.pointer.any_click()) {
-                                // Check if mouse is within rect
-                                if let Some(pos) = ui.input(|inp| inp.pointer.hover_pos()) {
-                                    // Check if obscured by another layer (e.g. menu)
-                                    let top_layer = ui.ctx().layer_id_at(pos);
-                                    let obscured = top_layer != Some(ui.layer_id());
-
-                                    if !obscured && rect.contains(pos) {
-                                        let modifiers = ui.input(|inp| inp.modifiers);
-                                        if modifiers.shift || modifiers.ctrl {
-                                            // Toggle selection
-                                            if self.selected_modules.contains(&i) {
-                                                self.selected_modules.remove(&i);
-                                            } else {
-                                                self.selected_modules.insert(i);
-                                            }
-                                        }
-                                    }
-                                }
+                            CableAction::Remove(idx) => {
+                                engine.remove_cable(idx);
                             }
                         }
                     }
 
-                    // Pass 2: Render Dragged Module
-                    if let Some(d_idx) = dragged_idx {
-                        if let Some(drag) = &self.module_drag {
-                            // Calculate Position
-                            let mouse_pos =
-                                ui.input(|i| i.pointer.hover_pos()).unwrap_or(start_pos);
-                            let new_pos = mouse_pos + drag.offset;
-
-                            // Use Drop Spot from logic above for Highlight
-                            let (snap_row, snap_hp) = drop_spot.unwrap_or((0, 0));
-
-                            // Draw Highlight at Snap Position
-                            let module = &mut engine.modules_mut()[d_idx];
-                            let width = module.hp() as f32 * hp_width;
-                            let snap_rect = egui::Rect::from_min_size(
-                                start_pos
-                                    + egui::vec2(
-                                        snap_hp as f32 * hp_width,
-                                        snap_row as f32 * row_height,
-                                    ),
-                                egui::vec2(width, row_height - 10.0),
-                            );
-
-                            ui.painter().rect_filled(
-                                snap_rect,
-                                5.0,
-                                Color32::from_rgba_premultiplied(255, 255, 255, 50),
-                            );
-
-                            // Draw Module at dragged position
-                            let drag_rect = egui::Rect::from_min_size(
-                                new_pos,
-                                egui::vec2(width, row_height - 10.0),
-                            );
-
-                            let mut render_ctx = RenderContext {
-                                module_drag: &mut self.module_drag,
-                                drag_state: &mut self.drag_state,
-                                cable_actions: &mut cable_actions,
-                                port_locations: &mut port_locations,
-                                port_interaction_active: &mut self.port_interaction_active,
-                                hovered_port: &mut self.hovered_port,
-                                selected_cable: &mut self.selected_cable,
-                                drag_success: &mut self.drag_success,
-                                cables_snapshot: &cables_snapshot,
-                                visual_positions: &visual_positions,
-                                zoom,
-                                is_dirty: &mut self.is_dirty,
-                                undo_param_change: &mut undo_param_change,
-                            };
-
-                            let is_bypassed = bypass_states.get(d_idx).copied().unwrap_or(false);
-                            draw_module(
-                                ui,
-                                d_idx,
-                                module.as_mut(),
-                                drag_rect,
-                                true,
-                                is_bypassed,
-                                &mut render_ctx,
-                            );
-
-                            // Handle Release
-                            if ui.input(|i| i.pointer.any_released()) {
-                                // Save state before moving module
-                                let patch = engine.to_patch();
-                                if let Ok(json) = serde_json::to_string(&patch) {
-                                    self.undo_manager.push_state(json, "move module".to_string());
-                                }
-
-                                // Apply Move
-                                engine.set_module_position(d_idx, snap_row, snap_hp);
-                                self.module_drag = None;
-
-                                // Mark as dirty instead of auto-saving
-                                self.is_dirty = true;
-                                self.status_msg = "Unsaved changes".to_string();
-                            }
-                        }
-                    }
-
-                    // Handle requested undo from module renderer (for knob turns)
-                    if let Some((mod_idx, param_idx, old_val)) = undo_param_change {
-                        let param_name = engine.modules()[mod_idx].param_name(param_idx);
-
-                        let mut patch = engine.to_patch();
-                        if let Some(module) = patch.modules.get_mut(mod_idx) {
-                            module.params.insert(param_name, old_val);
-                        }
-                        if let Ok(json) = serde_json::to_string(&patch) {
-                            self.undo_manager.push_state(json, "move knob".to_string());
-                        }
-                    }
-
-                    // Pass 3: Draw Cables
-                    self.cable_hovered = false;
-                    let mut closest_cable_idx = None;
-                    let mut min_dist = 20.0; // Hit threshold
-                    let pointer_pos = ui.input(|i| i.pointer.hover_pos());
-
-                    // First pass: Find closest cable to mouse
-                    if let Some(mouse_pos) = pointer_pos {
-                        if self.drag_state.is_none()
-                            && self.module_drag.is_none()
-                            && !self.port_interaction_active
-                            && !ui.ctx().is_using_pointer()
-                        {
-                            for (i, cable) in cables_snapshot.iter().enumerate() {
-                                let from_pos = port_locations.get(&(
-                                    cable.from_module as usize,
-                                    false,
-                                    cable.from_port as usize,
-                                ));
-                                let to_pos = port_locations.get(&(
-                                    cable.to_module as usize,
-                                    true,
-                                    cable.to_port as usize,
-                                ));
-
-                                if let (Some(start), Some(end)) = (from_pos, to_pos) {
-                                    let c1 = *start + egui::vec2(0.0, 50.0 * zoom);
-                                    let c2 = *end + egui::vec2(0.0, -50.0 * zoom);
-
-                                    // Create bezier for hit testing
-                                    let bezier = egui::epaint::CubicBezierShape::from_points_stroke(
-                                        [*start, c1, c2, *end],
-                                        false,
-                                        Color32::TRANSPARENT,
-                                        Stroke::default(),
-                                    );
-
-                                    // Precise hit test using flattened points
-                                    for p in bezier.flatten(Some(1.0)) {
-                                        let d = p.distance(mouse_pos);
-                                        if d < min_dist {
-                                            min_dist = d;
-                                            closest_cable_idx = Some(i);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Second pass: Draw cables
+                    // Draw Cables
+                    let mut any_cable_hovered = false;
                     for (i, cable) in cables_snapshot.iter().enumerate() {
                         let from_pos = port_locations.get(&(
                             cable.from_module as usize,
@@ -1787,957 +1327,138 @@ impl eframe::App for RackApp {
                             cable.to_port as usize,
                         ));
 
-                        if let (Some(start), Some(end)) = (from_pos, to_pos) {
-                            let is_selected = self.selected_cable == Some(i);
-                            let is_hovered = closest_cable_idx == Some(i);
+                        if let (Some(&p1), Some(&p2)) = (from_pos, to_pos) {
+                            let mut color = egui::Color32::from_rgb(200, 200, 200);
+                            let mut width = 2.0 * self.zoom;
 
-                            if is_hovered {
-                                self.cable_hovered = true;
-                            }
+                            // Check hover
+                            let mut is_hovered = false;
+                            if let Some(pointer) = ui.input(|i| i.pointer.hover_pos()) {
+                                // Simple distance check to bezier approximation
+                                let p1_control = p1 + egui::vec2(0.0, 50.0 * self.zoom);
+                                let p2_control = p2 + egui::vec2(0.0, 50.0 * self.zoom);
 
-                            let color = if is_selected || is_hovered {
-                                Color32::YELLOW
-                            } else {
-                                Color32::from_rgb(100, 200, 100) // Greenish
-                            };
+                                // Sample a few points
+                                let mut min_dist = f32::MAX;
+                                for t in 0..=10 {
+                                    let t = t as f32 / 10.0;
+                                    let one_minus_t = 1.0 - t;
+                                    // Cubic Bezier formula
+                                    let p = (one_minus_t.powi(3) * p1.to_vec2())
+                                        + (3.0 * one_minus_t.powi(2) * t * p1_control.to_vec2())
+                                        + (3.0 * one_minus_t * t.powi(2) * p2_control.to_vec2())
+                                        + (t.powi(3) * p2.to_vec2());
+                                    let dist = pointer.distance(p.to_pos2());
+                                    if dist < min_dist {
+                                        min_dist = dist;
+                                    }
+                                }
 
-                            let width =
-                                if is_selected || is_hovered { 4.0 * zoom } else { 2.0 * zoom };
+                                if min_dist < 10.0 * self.zoom {
+                                    is_hovered = true;
+                                    any_cable_hovered = true;
 
-                            let c1 = *start + egui::vec2(0.0, 50.0 * zoom);
-                            let c2 = *end + egui::vec2(0.0, -50.0 * zoom);
-
-                            let bezier = egui::epaint::CubicBezierShape::from_points_stroke(
-                                [*start, c1, c2, *end],
-                                false,
-                                Color32::TRANSPARENT,
-                                Stroke::new(width, color),
-                            );
-                            ui.painter().add(bezier);
-
-                            // Handle interactions if hovered
-                            if is_hovered && ui.input(|inp| inp.pointer.primary_clicked()) {
-                                self.selected_cable = Some(i);
-                            }
-
-                            // Handle dragging selected/hovered cable (disconnecting)
-                            if is_hovered
-                                && ui.input(|inp| inp.pointer.primary_down())
-                                && !self.port_interaction_active
-                                && !ui.ctx().is_using_pointer()
-                            {
-                                // Check if we started a drag (delta movement)
-                                if ui.input(|inp| inp.pointer.delta().length() > 0.0) {
-                                    if let Some(ptr) = pointer_pos {
-                                        let dist_to_start = start.distance(ptr);
-                                        let dist_to_end = end.distance(ptr);
-
-                                        if dist_to_end < dist_to_start {
-                                            // Closer to input (end): Disconnect Input
-                                            // Save state before disconnect
-                                            let patch = engine.to_patch();
-                                            if let Ok(json) = serde_json::to_string(&patch) {
-                                                self.undo_manager.push_state(
-                                                    json,
-                                                    "disconnect cable".to_string(),
-                                                );
-                                            }
-
-                                            cable_actions.push(CableAction::Remove(i));
-                                            self.drag_state = Some(DragState {
-                                                from_module: cable.from_module as usize,
-                                                from_port: cable.from_port as usize,
-                                                from_is_input: false,
-                                                original_cable: Some(cable.clone()),
-                                            });
-                                        } else {
-                                            // Closer to output (start): Disconnect Output
-                                            // Save state before disconnect
-                                            let patch = engine.to_patch();
-                                            if let Ok(json) = serde_json::to_string(&patch) {
-                                                self.undo_manager.push_state(
-                                                    json,
-                                                    "disconnect cable".to_string(),
-                                                );
-                                            }
-
-                                            cable_actions.push(CableAction::Remove(i));
-                                            self.drag_state = Some(DragState {
-                                                from_module: cable.to_module as usize,
-                                                from_port: cable.to_port as usize,
-                                                from_is_input: true,
-                                                original_cable: Some(cable.clone()),
-                                            });
+                                    if ui.input(|i| i.pointer.primary_clicked()) {
+                                        self.selected_cable = Some(i);
+                                        if !ui.input(|i| i.modifiers.shift) {
+                                            self.selected_modules.clear();
                                         }
-                                        self.selected_cable = None; // Deselect after picking up
-                                                                    // Mark that we successfully picked up a cable to prevent other interactions this frame
-                                        self.port_interaction_active = true;
                                     }
                                 }
                             }
-                        }
-                    }
 
-                    // Draw Dragging Cable
-                    if let Some(drag) = &self.drag_state {
-                        if let Some(mouse_pos) = ui.input(|i| i.pointer.hover_pos()) {
-                            let start = if drag.from_is_input {
-                                port_locations.get(&(drag.from_module, true, drag.from_port))
-                            } else {
-                                port_locations.get(&(drag.from_module, false, drag.from_port))
-                            };
+                            let is_selected = self.selected_cable == Some(i);
 
-                            if let Some(start_pos) = start {
-                                let color = Color32::WHITE;
-                                let (c1, c2) = if drag.from_is_input {
-                                    (
-                                        *start_pos + egui::vec2(0.0, -50.0 * zoom),
-                                        mouse_pos + egui::vec2(0.0, 50.0 * zoom),
-                                    )
-                                } else {
-                                    (
-                                        *start_pos + egui::vec2(0.0, 50.0 * zoom),
-                                        mouse_pos + egui::vec2(0.0, -50.0 * zoom),
-                                    )
-                                };
-
-                                let bezier = egui::epaint::CubicBezierShape::from_points_stroke(
-                                    [*start_pos, c1, c2, mouse_pos],
-                                    false,
-                                    Color32::TRANSPARENT,
-                                    Stroke::new(3.0 * zoom, color),
-                                );
-                                ui.painter().add(bezier);
+                            if is_selected {
+                                color = egui::Color32::YELLOW;
+                                width = 4.0 * self.zoom;
+                            } else if is_hovered {
+                                color = egui::Color32::WHITE;
+                                width = 3.0 * self.zoom;
                             }
-                        }
 
-                        if ui.input(|i| i.key_pressed(Key::Escape)) {
-                            if let Some(orig) = &drag.original_cable {
-                                engine.add_cable(
-                                    orig.from_module,
-                                    orig.from_port,
-                                    orig.to_module,
-                                    orig.to_port,
-                                );
-                            }
-                            self.drag_state = None;
-                        } else if ui.input(|i| i.pointer.any_released()) {
-                            self.drag_state = None;
-                            self.drag_success = false;
+                            let p1_control = p1 + egui::vec2(0.0, 50.0 * self.zoom);
+                            let p2_control = p2 + egui::vec2(0.0, 50.0 * self.zoom);
+
+                            let cubic_bezier = egui::epaint::CubicBezierShape::from_points_stroke(
+                                [p1, p1_control, p2_control, p2],
+                                false,
+                                egui::Color32::TRANSPARENT,
+                                egui::Stroke::new(width, color),
+                            );
+                            ui.painter().add(cubic_bezier);
                         }
                     }
+                    self.cable_hovered = any_cable_hovered;
 
-                    // Apply deferred cable actions (MOVED to end of frame to ensure actions from Pass 3 are caught)
-                    let mut removals: Vec<usize> = cable_actions
-                        .iter()
-                        .filter_map(|a| match a {
-                            CableAction::Remove(idx) => Some(*idx),
-                            _ => None,
-                        })
-                        .collect();
-                    removals.sort_by(|a, b| b.cmp(a));
-                    removals.dedup();
-                    if !cable_actions.is_empty() {
-                        self.is_dirty = true;
-                        self.status_msg = "Unsaved changes".to_string();
-                    }
-
-                    for idx in removals {
-                        engine.remove_cable(idx);
-                    }
-                    for action in &cable_actions {
-                        if let CableAction::Add(fm, fp, tm, tp) = action {
-                            let patch = engine.to_patch();
-                            if let Ok(json) = serde_json::to_string(&patch) {
-                                self.undo_manager.push_state(json, "connect cable".to_string());
-                            }
-                            engine.add_cable(*fm, *fp, *tm, *tp);
+                    // Selection Rect Logic
+                    if ui.input(|i| i.pointer.primary_pressed())
+                        && self.module_drag.is_none()
+                        && self.drag_state.is_none()
+                        && !self.cable_hovered
+                        && self.hovered_port.is_none()
+                    {
+                        self.selection_drag_start = ui.input(|i| i.pointer.hover_pos());
+                        if !ui.input(|i| i.modifiers.shift) {
+                            self.selected_modules.clear();
                         }
                     }
 
-                    // Handle Selection Rect
                     if let Some(start) = self.selection_drag_start {
-                        let current = ui.input(|i| i.pointer.hover_pos()).unwrap_or(start);
-                        let selection_rect = egui::Rect::from_two_pos(start, current);
+                        if let Some(current) = ui.input(|i| i.pointer.hover_pos()) {
+                            let rect = egui::Rect::from_two_pos(start, current);
+                            ui.painter().rect_stroke(
+                                rect,
+                                0.0,
+                                egui::Stroke::new(1.0, egui::Color32::WHITE),
+                            );
+                            ui.painter().rect_filled(
+                                rect,
+                                0.0,
+                                egui::Color32::from_rgba_premultiplied(255, 255, 255, 20),
+                            );
 
-                        // Draw selection rect
-                        ui.painter().rect_stroke(
-                            selection_rect,
-                            0.0,
-                            egui::Stroke::new(
-                                1.0,
-                                Color32::from_rgba_unmultiplied(0, 255, 255, 100),
-                            ),
-                        );
-                        ui.painter().rect_filled(
-                            selection_rect,
-                            0.0,
-                            Color32::from_rgba_unmultiplied(0, 255, 255, 20),
-                        );
+                            if ui.input(|i| i.pointer.primary_released()) {
+                                // Commit selection
+                                self.selection_drag_start = None;
 
-                        // Commit selection on release
-                        if ui.input(|i| i.pointer.any_released()) {
-                            self.selection_drag_start = None;
-
-                            // Find modules in rect
-                            let mut new_selection = std::collections::HashSet::new();
-
-                            for (i, (row, hp)) in visual_positions.iter().enumerate() {
-                                if i < engine.modules().len() {
-                                    let module = &engine.modules()[i];
-                                    let width = module.hp() as f32 * hp_width;
-                                    let height = row_height - 10.0;
-                                    let mod_pos = start_pos
+                                // Find modules in rect
+                                for (i, (row, hp)) in visual_positions.iter().enumerate() {
+                                    if i >= engine.modules().len() {
+                                        break;
+                                    }
+                                    let w = engine.modules()[i].hp();
+                                    let pos = start_pos
                                         + egui::vec2(
                                             *hp as f32 * hp_width,
                                             *row as f32 * row_height,
                                         );
                                     let mod_rect = egui::Rect::from_min_size(
-                                        mod_pos,
-                                        egui::vec2(width, height),
+                                        pos,
+                                        egui::vec2(w as f32 * hp_width, row_height),
                                     );
 
-                                    if selection_rect.intersects(mod_rect) {
-                                        new_selection.insert(i);
+                                    if rect.intersects(mod_rect) {
+                                        self.selected_modules.insert(i);
                                     }
                                 }
                             }
-
-                            // Modifiers behavior
-                            let modifiers = ui.input(|i| i.modifiers);
-                            if modifiers.shift {
-                                // Add to selection
-                                self.selected_modules.extend(new_selection);
-                            } else {
-                                // Replace selection
-                                self.selected_modules = new_selection;
+                        } else {
+                            // Pointer left window? Cancel?
+                            if ui.input(|i| i.pointer.primary_released()) {
+                                self.selection_drag_start = None;
                             }
                         }
-                    }
-
-                    // Handle Scroll to Selection
-                    if self.scroll_to_selection {
-                        let mut min_pos = egui::Pos2::new(f32::MAX, f32::MAX);
-                        let mut max_pos = egui::Pos2::new(f32::MIN, f32::MIN);
-                        let mut found = false;
-
-                        // Find bounds of selected modules
-                        for (i, (row, hp)) in engine.module_positions.iter().enumerate() {
-                            if self.selected_modules.contains(&i) {
-                                let module_rect = egui::Rect::from_min_size(
-                                    egui::pos2(*hp as f32 * HP_WIDTH, *row as f32 * ROW_HEIGHT),
-                                    egui::vec2(HP_WIDTH * 10.0, ROW_HEIGHT), // Approx size
-                                );
-                                min_pos = min_pos.min(module_rect.min);
-                                max_pos = max_pos.max(module_rect.max);
-                                found = true;
-                            }
-                        }
-
-                        if found {
-                            let rect = egui::Rect::from_min_max(min_pos, max_pos);
-                            ui.scroll_to_rect(rect, None);
-                        }
-                        self.scroll_to_selection = false;
                     }
                 });
         });
+    }
 
-        // Request repaint to keep UI responsive, respecting frame rate limit
-        let interval = 1.0 / self.frame_rate_limit.max(1.0); // Avoid division by zero
-        ctx.request_repaint_after(std::time::Duration::from_secs_f32(interval));
+    fn save(&mut self, _storage: &mut dyn eframe::Storage) {
+        self.save_settings();
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use rack2_core::patch::Patch;
-    use rack2_dsp::amp::Gain;
-
-    #[test]
-    fn test_copy_paste_logic() {
-        // Setup engine
-        let graph = Graph::default();
-        let patch = Patch::default();
-        let engine = Arc::new(Mutex::new(Engine::new(graph, patch)));
-
-        // Add a module (manually or via loader helpers)
-        {
-            let mut engine = engine.lock().unwrap();
-            rack2_loader::load_default_patch(&mut engine).unwrap();
-            // Default patch has 3 modules: Osc(0), Gain(1), Out(2)
-            // And cables: 0:0->1:0, 1:0->2:0
-        }
-
-        let mut app = RackApp {
-            engine: engine.clone(),
-            selected_modules: std::collections::HashSet::new(),
-            // Init other required fields with defaults or dummies
-            status_msg: String::new(),
-            current_path: None,
-            is_dirty: false,
-            app_name: "Test".to_string(),
-            version: "0.0.0".to_string(),
-            _backend: None,
-            _midi_in: None,
-            midi_port_name: String::new(),
-            drag_state: None,
-            module_drag: None,
-            zoom: 1.0,
-            error_message: None,
-            error_open: false,
-            drag_success: false,
-            hovered_port: None,
-            selected_cable: None,
-            port_interaction_active: false,
-            cable_hovered: false,
-            recent_files: Vec::new(),
-            help_open: false,
-            help_title: String::new(),
-            help_text: String::new(),
-            undo_manager: UndoManager::default(),
-            scroll_to_selection: false,
-            selection_drag_start: None,
-            grid_start_pos: None,
-            pending_zoom_to_fit: false,
-            ui_scale: 0.0,
-            frame_rate_limit: 60.0,
-        };
-
-        // Select Oscillator (0) and Gain (1)
-        app.selected_modules.insert(0);
-        app.selected_modules.insert(1);
-
-        // Copy
-        let json = app.copy_selection().expect("Should return JSON");
-        println!("Copied JSON: {}", json);
-
-        // Check JSON contains 2 modules and 1 cable (between 0 and 1)
-        let patch: Patch = serde_json::from_str(&json).unwrap();
-        assert_eq!(patch.modules.len(), 2);
-        assert_eq!(patch.cables.len(), 1); // Cable 0->1 should be there. Cable 1->2 should NOT (2 not selected)
-
-        // Paste
-        app.paste_from_text(json, None);
-
-        // Check engine has 3 + 2 = 5 modules
-        let engine = engine.lock().unwrap();
-        assert_eq!(engine.num_modules(), 5);
-
-        // Check new cable exists
-        // Original cables: 2. New cables: 1. Total: 3.
-        let full_patch = engine.to_patch();
-        assert_eq!(full_patch.cables.len(), 3);
-
-        // Check selection updated (should be new modules 3 and 4)
-        assert_eq!(app.selected_modules.len(), 2);
-        assert!(app.selected_modules.contains(&3));
-        assert!(app.selected_modules.contains(&4));
-    }
-
-    #[test]
-    fn test_duplicate_selection() {
-        // Setup engine
-        let graph = Graph::default();
-        let patch = Patch::default();
-        let engine = Arc::new(Mutex::new(Engine::new(graph, patch)));
-
-        // Add 3 modules: Osc(0), Gain(1), Out(2)
-        {
-            let mut engine = engine.lock().unwrap();
-            rack2_loader::load_default_patch(&mut engine).unwrap();
-        }
-
-        let mut app = RackApp {
-            engine: engine.clone(),
-            selected_modules: std::collections::HashSet::new(),
-            status_msg: String::new(),
-            current_path: None,
-            is_dirty: false,
-            app_name: "Test".to_string(),
-            version: "0.0.0".to_string(),
-            _backend: None,
-            _midi_in: None,
-            midi_port_name: String::new(),
-            drag_state: None,
-            module_drag: None,
-            zoom: 1.0,
-            error_message: None,
-            error_open: false,
-            drag_success: false,
-            hovered_port: None,
-            selected_cable: None,
-            port_interaction_active: false,
-            cable_hovered: false,
-            recent_files: Vec::new(),
-            help_open: false,
-            help_title: String::new(),
-            help_text: String::new(),
-            undo_manager: UndoManager::default(),
-            scroll_to_selection: false,
-            selection_drag_start: None,
-            grid_start_pos: None,
-            pending_zoom_to_fit: false,
-            ui_scale: 0.0,
-            frame_rate_limit: 60.0,
-        };
-
-        // Select Oscillator (0) and Gain (1)
-        app.selected_modules.insert(0);
-        app.selected_modules.insert(1);
-
-        // Duplicate WITHOUT cables
-        app.duplicate_selection(false);
-
-        let engine_guard = engine.lock().unwrap();
-        // Should have 3 original + 2 duplicated = 5 modules
-        assert_eq!(engine_guard.num_modules(), 5);
-
-        let full_patch = engine_guard.to_patch();
-        // Original cables: 2 (0->1, 1->2)
-        // Duplicated cables: 0 (since with_cables=false)
-        assert_eq!(full_patch.cables.len(), 2);
-
-        // New modules should be 3 and 4
-        // 3 should be Osc, 4 should be Gain
-        assert_eq!(full_patch.modules[3].kind, "SineOsc");
-        assert_eq!(full_patch.modules[4].kind, "Gain");
-
-        drop(engine_guard);
-
-        // Test WITH cables
-        // Select original modules again (0 and 1) - duplicate_selection selects the NEW ones, so we reset selection
-        app.selected_modules.clear();
-        app.selected_modules.insert(0);
-        app.selected_modules.insert(1);
-
-        app.duplicate_selection(true);
-
-        let engine_guard = engine.lock().unwrap();
-        // Should have 5 + 2 = 7 modules
-        assert_eq!(engine_guard.num_modules(), 7);
-
-        let full_patch = engine_guard.to_patch();
-        // Previous cables: 2.
-        // New duplicate (0->1) should be copied.
-        // So total 3 cables.
-        assert_eq!(full_patch.cables.len(), 3);
-    }
-
-    #[test]
-    fn test_duplicate_positioning() {
-        // Setup engine
-        let graph = Graph::default();
-        let patch = Patch::default();
-        let engine = Arc::new(Mutex::new(Engine::new(graph, patch)));
-
-        // 1. Add Module A (SineOsc) at HP 0, Width approx 10 (SineOsc is usually 10HP?)
-        // Let's check SineOsc width. It is usually 10 or similar.
-        // We can check it after loading.
-        {
-            let mut engine = engine.lock().unwrap();
-            let osc = rack2_dsp::osc::SineOsc::new(440.0);
-            // Register at 0, 0
-            engine.register_module(Box::new(osc));
-            // Ensure position is 0, 0
-            engine.set_module_position(0, 0, 0);
-        }
-
-        let mut app = RackApp {
-            engine: engine.clone(),
-            selected_modules: std::collections::HashSet::new(),
-            status_msg: String::new(),
-            current_path: None,
-            is_dirty: false,
-            app_name: "Test".to_string(),
-            version: "0.0.0".to_string(),
-            _backend: None,
-            _midi_in: None,
-            midi_port_name: String::new(),
-            drag_state: None,
-            module_drag: None,
-            zoom: 1.0,
-            error_message: None,
-            error_open: false,
-            drag_success: false,
-            hovered_port: None,
-            selected_cable: None,
-            port_interaction_active: false,
-            cable_hovered: false,
-            recent_files: Vec::new(),
-            help_open: false,
-            help_title: String::new(),
-            help_text: String::new(),
-            undo_manager: UndoManager::default(),
-            scroll_to_selection: false,
-            selection_drag_start: None,
-            grid_start_pos: None,
-            pending_zoom_to_fit: false,
-            ui_scale: 0.0,
-            frame_rate_limit: 60.0,
-        };
-
-        // Select Module A
-        app.selected_modules.insert(0);
-
-        // Duplicate A -> B
-        app.duplicate_selection(false);
-
-        {
-            let engine = engine.lock().unwrap();
-            assert_eq!(engine.num_modules(), 2);
-            let width_a = engine.modules()[0].hp();
-            let (row_b, hp_b) = engine.module_positions[1];
-
-            // Should be on same row
-            assert_eq!(row_b, 0);
-            // Should be exactly after A
-            assert_eq!(hp_b, width_a);
-        }
-
-        // Now we have A (0..W) and B (W..2W).
-        // Let's move B to create a gap of 5 HP.
-        // A is at 0. Width e.g. 10.
-        // Move B to 25.
-        // Gap is [10, 25). Size 15.
-        // If we duplicate A (size 10), it should fit at 10.
-
-        {
-            let mut engine = engine.lock().unwrap();
-            let width = engine.modules()[0].hp();
-            // Move B
-            engine.set_module_position(1, 0, width + 15);
-        }
-
-        // Select A again (0)
-        app.selected_modules.clear();
-        app.selected_modules.insert(0);
-
-        // Duplicate A -> C
-        app.duplicate_selection(false);
-
-        {
-            let engine = engine.lock().unwrap();
-            assert_eq!(engine.num_modules(), 3);
-            let width = engine.modules()[0].hp();
-
-            // C is index 2.
-            let (row_c, hp_c) = engine.module_positions[2];
-
-            assert_eq!(row_c, 0);
-            // Should fit in the gap at `width`
-            assert_eq!(hp_c, width);
-        }
-
-        // Now we have A(0), C(10), Gap(5), B(25). (Assuming width 10)
-        // A: 0..10. C: 10..20. B: 25..35.
-        // Gap is 20..25 (5 HP).
-        // Duplicate A (width 10). Should NOT fit in gap.
-        // Should go after B (at 35).
-
-        app.selected_modules.clear();
-        app.selected_modules.insert(0);
-        app.duplicate_selection(false);
-
-        {
-            let engine = engine.lock().unwrap();
-            assert_eq!(engine.num_modules(), 4);
-            let width = engine.modules()[0].hp();
-
-            // D is index 3
-            let (_, hp_d) = engine.module_positions[3];
-
-            // Expected: After B.
-            // B starts at width + 15. Ends at width + 15 + width.
-            assert_eq!(hp_d, width * 2 + 15);
-        }
-    }
-
-    #[test]
-    fn test_delete_selection() {
-        // Setup engine
-        let graph = Graph::default();
-        let patch = Patch::default();
-        let engine = Arc::new(Mutex::new(Engine::new(graph, patch)));
-
-        // Add 3 modules
-        {
-            let mut engine = engine.lock().unwrap();
-            rack2_loader::load_default_patch(&mut engine).unwrap();
-            // Default patch: Osc(0), Gain(1), Out(2)
-        }
-
-        let mut app = RackApp {
-            engine: engine.clone(),
-            selected_modules: std::collections::HashSet::new(),
-            status_msg: String::new(),
-            current_path: None,
-            is_dirty: false,
-            app_name: "Test".to_string(),
-            version: "0.0.0".to_string(),
-            _backend: None,
-            _midi_in: None,
-            midi_port_name: String::new(),
-            drag_state: None,
-            module_drag: None,
-            zoom: 1.0,
-            error_message: None,
-            error_open: false,
-            drag_success: false,
-            hovered_port: None,
-            selected_cable: None,
-            port_interaction_active: false,
-            cable_hovered: false,
-            recent_files: Vec::new(),
-            help_open: false,
-            help_title: String::new(),
-            help_text: String::new(),
-            undo_manager: UndoManager::default(),
-            scroll_to_selection: false,
-            selection_drag_start: None,
-            grid_start_pos: None,
-            pending_zoom_to_fit: false,
-            ui_scale: 0.0,
-            frame_rate_limit: 60.0,
-        };
-
-        // Select Middle Module (Gain at index 1)
-        app.selected_modules.insert(1);
-
-        // Delete
-        app.delete_selection();
-
-        let engine = engine.lock().unwrap();
-        // Should have 2 modules left: Osc (was 0) and Out (was 2, now 1)
-        assert_eq!(engine.num_modules(), 2);
-
-        let patch = engine.to_patch();
-        assert_eq!(patch.modules[0].kind, "SineOsc");
-        assert_eq!(patch.modules[1].kind, "AudioOutput");
-
-        // Cables connected to module 1 should be gone
-        // Original cables: 0->1, 1->2. Both connected to 1. So both should be gone.
-        assert_eq!(patch.cables.len(), 0);
-
-        // Selection should be empty
-        assert!(app.selected_modules.is_empty());
-    }
-
-    #[test]
-    fn test_initialize_selection() {
-        // Setup engine
-        let graph = Graph::default();
-        let patch = Patch::default();
-        let engine = Arc::new(Mutex::new(Engine::new(graph, patch)));
-
-        // Add SineOsc with non-default param
-        {
-            let mut engine = engine.lock().unwrap();
-            let osc = rack2_dsp::osc::SineOsc::new(880.0);
-            engine.register_module(Box::new(osc));
-        }
-
-        let mut app = RackApp {
-            engine: engine.clone(),
-            selected_modules: std::collections::HashSet::new(),
-            status_msg: String::new(),
-            current_path: None,
-            is_dirty: false,
-            app_name: "Test".to_string(),
-            version: "0.0.0".to_string(),
-            _backend: None,
-            _midi_in: None,
-            midi_port_name: String::new(),
-            drag_state: None,
-            module_drag: None,
-            zoom: 1.0,
-            error_message: None,
-            error_open: false,
-            drag_success: false,
-            hovered_port: None,
-            selected_cable: None,
-            port_interaction_active: false,
-            cable_hovered: false,
-            recent_files: Vec::new(),
-            help_open: false,
-            help_title: String::new(),
-            help_text: String::new(),
-            undo_manager: UndoManager::default(),
-            scroll_to_selection: false,
-            selection_drag_start: None,
-            grid_start_pos: None,
-            pending_zoom_to_fit: false,
-            ui_scale: 0.0,
-            frame_rate_limit: 60.0,
-        };
-
-        // Select the module
-        app.selected_modules.insert(0);
-
-        // Verify initial state
-        {
-            let mut engine = engine.lock().unwrap();
-            let module = engine.get_module_mut(0).unwrap();
-            assert_eq!(module.get_param(0), 880.0);
-        }
-
-        // Initialize
-        app.initialize_selection();
-
-        // Verify result
-        {
-            let mut engine = engine.lock().unwrap();
-            let module = engine.get_module_mut(0).unwrap();
-            // Default SineOsc freq is 440.0
-            assert_eq!(module.get_param(0), 440.0);
-        }
-    }
-
-    #[test]
-    fn test_randomize_selection() {
-        // Setup engine
-        let graph = Graph::default();
-        let patch = Patch::default();
-        let engine = Arc::new(Mutex::new(Engine::new(graph, patch)));
-
-        // Add SineOsc
-        {
-            let mut engine = engine.lock().unwrap();
-            let osc = rack2_dsp::osc::SineOsc::new(440.0);
-            engine.register_module(Box::new(osc));
-        }
-
-        let mut app = RackApp {
-            engine: engine.clone(),
-            selected_modules: std::collections::HashSet::new(),
-            status_msg: String::new(),
-            current_path: None,
-            is_dirty: false,
-            app_name: "Test".to_string(),
-            version: "0.0.0".to_string(),
-            _backend: None,
-            _midi_in: None,
-            midi_port_name: String::new(),
-            drag_state: None,
-            module_drag: None,
-            zoom: 1.0,
-            error_message: None,
-            error_open: false,
-            drag_success: false,
-            hovered_port: None,
-            selected_cable: None,
-            port_interaction_active: false,
-            cable_hovered: false,
-            recent_files: Vec::new(),
-            help_open: false,
-            help_title: String::new(),
-            help_text: String::new(),
-            undo_manager: UndoManager::default(),
-            scroll_to_selection: false,
-            selection_drag_start: None,
-            grid_start_pos: None,
-            pending_zoom_to_fit: false,
-            ui_scale: 0.0,
-            frame_rate_limit: 60.0,
-        };
-
-        // Select the module
-        app.selected_modules.insert(0);
-
-        // Randomize
-        app.randomize_selection();
-
-        // Verify result
-        {
-            let mut engine = engine.lock().unwrap();
-            let module = engine.get_module_mut(0).unwrap();
-            let val = module.get_param(0);
-            // Range for SineOsc is 20.0..=2000.0
-            assert!(val >= 20.0 && val <= 2000.0);
-            // It is theoretically possible to hit 440.0, but extremely unlikely with f32
-            // We can check if it changed or just check range.
-            // If it stays 440.0, it might mean randomize failed.
-            if (val - 440.0).abs() < f32::EPSILON {
-                // Retry once just in case we got super unlucky
-                app.randomize_selection();
-                let val2 = engine.get_module_mut(0).unwrap().get_param(0);
-                assert!(val2 >= 20.0 && val2 <= 2000.0);
-                assert!((val2 - 440.0).abs() > f32::EPSILON, "Randomize didn't change value");
-            }
-        }
-    }
-
-    #[test]
-    fn test_disconnect_selection() {
-        // Setup engine
-        let graph = Graph::default();
-        let patch = Patch::default();
-        let engine = Arc::new(Mutex::new(Engine::new(graph, patch)));
-
-        // Add 3 modules
-        {
-            let mut engine = engine.lock().unwrap();
-            rack2_loader::load_default_patch(&mut engine).unwrap();
-            // Default patch: Osc(0), Gain(1), Out(2)
-            // Cables: 0->1, 1->2
-
-            // Add extra cable from 0 to 2 (should NOT be removed)
-            engine.add_cable(0, 1, 2, 1);
-        }
-
-        let mut app = RackApp {
-            engine: engine.clone(),
-            selected_modules: std::collections::HashSet::new(),
-            status_msg: String::new(),
-            current_path: None,
-            is_dirty: false,
-            app_name: "Test".to_string(),
-            version: "0.0.0".to_string(),
-            _backend: None,
-            _midi_in: None,
-            midi_port_name: String::new(),
-            drag_state: None,
-            module_drag: None,
-            zoom: 1.0,
-            error_message: None,
-            error_open: false,
-            drag_success: false,
-            hovered_port: None,
-            selected_cable: None,
-            port_interaction_active: false,
-            cable_hovered: false,
-            recent_files: Vec::new(),
-            help_open: false,
-            help_title: String::new(),
-            help_text: String::new(),
-            undo_manager: UndoManager::default(),
-            scroll_to_selection: false,
-            selection_drag_start: None,
-            grid_start_pos: None,
-            pending_zoom_to_fit: false,
-            ui_scale: 0.0,
-            frame_rate_limit: 60.0,
-        };
-
-        // Select Middle Module (Gain at index 1)
-        app.selected_modules.insert(1);
-
-        // Disconnect
-        app.disconnect_selection();
-
-        let engine = engine.lock().unwrap();
-        // Should still have 3 modules
-        assert_eq!(engine.num_modules(), 3);
-
-        let patch = engine.to_patch();
-
-        // Cables connected to module 1 should be gone (0->1 and 1->2)
-        // Cable 0->2 should remain.
-        assert_eq!(patch.cables.len(), 1);
-        assert_eq!(patch.cables[0].from_module, 0);
-        assert_eq!(patch.cables[0].to_module, 2);
-
-        // Selection should remain
-        assert!(!app.selected_modules.is_empty());
-    }
-
-    #[test]
-    fn test_paste_at_target_position() {
-        // Setup engine
-        let graph = Graph::default();
-        let patch = Patch::default();
-        let engine = Arc::new(Mutex::new(Engine::new(graph, patch)));
-
-        // Add 2 modules: A(0,0) and B(0,50) to avoid collision shifts
-        {
-            let mut engine = engine.lock().unwrap();
-            let osc = rack2_dsp::osc::SineOsc::new(440.0);
-            engine.register_module(Box::new(osc));
-            engine.set_module_position(0, 0, 0);
-
-            let gain = Gain::new(1.0);
-            engine.register_module(Box::new(gain));
-            engine.set_module_position(1, 0, 50);
-        }
-
-        let mut app = RackApp {
-            engine: engine.clone(),
-            selected_modules: std::collections::HashSet::new(),
-            status_msg: String::new(),
-            current_path: None,
-            is_dirty: false,
-            app_name: "Test".to_string(),
-            version: "0.0.0".to_string(),
-            _backend: None,
-            _midi_in: None,
-            midi_port_name: String::new(),
-            drag_state: None,
-            module_drag: None,
-            zoom: 1.0,
-            error_message: None,
-            error_open: false,
-            drag_success: false,
-            hovered_port: None,
-            selected_cable: None,
-            port_interaction_active: false,
-            cable_hovered: false,
-            recent_files: Vec::new(),
-            help_open: false,
-            help_title: String::new(),
-            help_text: String::new(),
-            undo_manager: UndoManager::default(),
-            scroll_to_selection: false,
-            selection_drag_start: None,
-            grid_start_pos: None,
-            pending_zoom_to_fit: false,
-            ui_scale: 0.0,
-            frame_rate_limit: 60.0,
-        };
-
-        // Select both
-        app.selected_modules.insert(0);
-        app.selected_modules.insert(1);
-
-        // Copy
-        let json = app.copy_selection().expect("Should return JSON");
-
-        // Paste at Target (5, 50)
-        // Original: A(0,0), B(0,50)
-        // Min Row: 0. Min HP: 0.
-        // Rel A: (0,0). Rel B: (0,50).
-        // Target: (5, 50).
-        // New A: (5, 50). New B: (5, 100).
-        app.paste_from_text(json, Some((5, 50)));
-
-        let engine = engine.lock().unwrap();
-        assert_eq!(engine.num_modules(), 4);
-
-        // Check positions of new modules (indices 2 and 3)
-        let full_patch = engine.to_patch();
-        let mut found_a = false;
-        let mut found_b = false;
-
-        println!("Modules after paste:");
-        for i in 0..4 {
-            let (row, hp) = engine.module_positions[i];
-            let kind = &full_patch.modules[i].kind;
-            println!("Module {}: {} at ({}, {})", i, kind, row, hp);
-        }
-
-        for i in 2..4 {
-            let (row, hp) = engine.module_positions[i];
-            let kind = &full_patch.modules[i].kind;
-
-            if row == 5 && hp == 50 && kind == "SineOsc" {
-                found_a = true;
-            }
-            if row == 5 && hp == 100 && kind == "Gain" {
-                found_b = true;
-            }
-        }
-
-        assert!(found_a, "Did not find pasted SineOsc at (5, 50)");
-        assert!(found_b, "Did not find pasted Gain at (5, 100)");
-    }
-}
+#[path = "app.test.rs"]
+mod tests;
