@@ -4,3 +4,4 @@ all menu items which are not implemented yet are idicated with a red color so th
 After a feature is implemented, you MUST create tests for it.
 Then, you MUST run both `cargo clippy` and `cargo test`. If either fails or produces warnings, you MUST fix the issues and repeat BOTH checks. You must ensure that both pass successfully (no clippy warnings/errors and all tests passing) before the task is considered complete.
 All tests for a specific file must be moved to a file called `<filename>.test.rs`. Use `#[cfg(test)] #[path = "<filename>.test.rs"] mod tests;` to include them.
+- Environment: We are working on Windows 11 with the Trae IDE. Ensure all terminal commands and tool usages are appropriate for this environment (e.g., use PowerShell syntax, Windows path separators).
