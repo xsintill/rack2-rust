@@ -146,7 +146,7 @@ impl Module for LFO {
     }
 
     fn hp(&self) -> usize {
-        14
+        20
     }
 
     fn get_param(&self, param: usize) -> f32 {
@@ -165,8 +165,26 @@ impl Module for LFO {
 
     fn param_name(&self, param: usize) -> String {
         match param {
-            0 => "Freq".to_string(),
+            0 => "Frequency".to_string(),
             _ => format!("{}", param),
+        }
+    }
+
+    fn input_name(&self, port: usize) -> String {
+        match port {
+            0 => "FM".to_string(),
+            1 => "Reset".to_string(),
+            _ => format!("Input {}", port + 1),
+        }
+    }
+
+    fn output_name(&self, port: usize) -> String {
+        match port {
+            0 => "Sine ∿".to_string(),
+            1 => "Triangle ▴".to_string(),
+            2 => "Saw ⊿".to_string(),
+            3 => "Square ⊓".to_string(),
+            _ => format!("Output {}", port + 1),
         }
     }
 
@@ -175,6 +193,14 @@ impl Module for LFO {
             0.1..=20.0
         } else {
             0.0..=1.0
+        }
+    }
+
+    fn param_quantize_step(&self, param: usize) -> Option<f32> {
+        if param == 0 {
+            Some(0.1)
+        } else {
+            None
         }
     }
 }

@@ -124,7 +124,7 @@ impl Module for VCF {
     }
 
     fn hp(&self) -> usize {
-        14
+        20
     }
 
     fn get_param(&self, param: usize) -> f32 {
@@ -145,8 +145,8 @@ impl Module for VCF {
 
     fn param_name(&self, param: usize) -> String {
         match param {
-            0 => "Freq".to_string(),
-            1 => "Res".to_string(),
+            0 => "Frequency".to_string(),
+            1 => "Resonance".to_string(),
             _ => format!("{}", param),
         }
     }
@@ -156,6 +156,14 @@ impl Module for VCF {
             20.0..=5000.0
         } else {
             0.0..=1.0
+        }
+    }
+
+    fn param_quantize_step(&self, param: usize) -> Option<f32> {
+        if param == 0 {
+            Some(1.0) // 1 Hz steps for filter frequency
+        } else {
+            None
         }
     }
 }

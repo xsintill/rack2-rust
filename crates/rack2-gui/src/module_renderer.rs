@@ -77,8 +77,29 @@ pub fn draw_module(
                             let range = module.param_range(p);
 
                             let old_val = val;
-                            let response = ui
-                                .add(egui::Slider::new(&mut val, range).text(module.param_name(p)));
+                            let mut slider =
+                                egui::Slider::new(&mut val, range).text(module.param_name(p));
+
+                            if ui.input(|i| i.modifiers.shift) {
+                                if let Some(step) = module.param_quantize_step(p) {
+                                    slider = slider.step_by(step as f64);
+                                }
+                            }
+
+                            let response = ui.add(slider);
+
+                            if ctx.show_tooltips && response.hovered() {
+                                let name = module.param_name(p);
+                                let tooltip_pos = response.rect.max;
+                                egui::show_tooltip_at(
+                                    ui.ctx(),
+                                    egui::Id::new("t_param").with(i).with(p),
+                                    Some(tooltip_pos),
+                                    |ui| {
+                                        ui.label(format!("{}: {:.2}", name, val));
+                                    },
+                                );
+                            }
 
                             if response.drag_started() {
                                 *ctx.undo_param_change = Some((i, p, old_val));
@@ -142,6 +163,24 @@ pub fn draw_module(
                                             *ctx.port_interaction_active = true;
                                             *ctx.hovered_port = Some((i, true, p));
                                         }
+
+                                        if ctx.show_tooltips && resp.hovered() {
+                                            let name = module.input_name(p);
+                                            let val = module
+                                                .get_input_buffer(p)
+                                                .and_then(|b| b.first().copied())
+                                                .unwrap_or(0.0);
+                                            let tooltip_pos = resp.rect.max;
+                                            egui::show_tooltip_at(
+                                                ui.ctx(),
+                                                egui::Id::new("t_in").with(i).with(p),
+                                                Some(tooltip_pos),
+                                                |ui| {
+                                                    ui.label(format!("{}: {:.2} V", name, val));
+                                                },
+                                            );
+                                        }
+
                                         if resp.clicked() {
                                             *ctx.port_interaction_active = true;
                                             // Select top-most cable connected into this input
@@ -161,16 +200,17 @@ pub fn draw_module(
                                         if let Some(drag) = ctx.drag_state {
                                             if ui.input(|i| i.pointer.any_released())
                                                 && resp.hovered()
-                                                && !drag.from_is_input {
-                                                    ctx.cable_actions.push(CableAction::Add(
-                                                        drag.from_module as u32,
-                                                        drag.from_port as u32,
-                                                        i as u32,
-                                                        p as u32,
-                                                    ));
-                                                    dropped = true;
-                                                    *ctx.drag_success = true;
-                                                }
+                                                && !drag.from_is_input
+                                            {
+                                                ctx.cable_actions.push(CableAction::Add(
+                                                    drag.from_module as u32,
+                                                    drag.from_port as u32,
+                                                    i as u32,
+                                                    p as u32,
+                                                ));
+                                                dropped = true;
+                                                *ctx.drag_success = true;
+                                            }
                                         }
                                         if dropped {
                                             *ctx.drag_state = None;
@@ -260,6 +300,24 @@ pub fn draw_module(
                                             *ctx.port_interaction_active = true;
                                             *ctx.hovered_port = Some((i, false, p));
                                         }
+
+                                        if ctx.show_tooltips && resp.hovered() {
+                                            let name = module.output_name(p);
+                                            let val = module
+                                                .get_output_buffer(p)
+                                                .and_then(|b| b.first().copied())
+                                                .unwrap_or(0.0);
+                                            let tooltip_pos = resp.rect.max;
+                                            egui::show_tooltip_at(
+                                                ui.ctx(),
+                                                egui::Id::new("t_out").with(i).with(p),
+                                                Some(tooltip_pos),
+                                                |ui| {
+                                                    ui.label(format!("{}: {:.2} V", name, val));
+                                                },
+                                            );
+                                        }
+
                                         if resp.clicked() {
                                             *ctx.port_interaction_active = true;
                                             // Select top-most cable coming from this output
@@ -279,16 +337,17 @@ pub fn draw_module(
                                         if let Some(drag) = ctx.drag_state {
                                             if ui.input(|i| i.pointer.any_released())
                                                 && resp.hovered()
-                                                && drag.from_is_input {
-                                                    ctx.cable_actions.push(CableAction::Add(
-                                                        i as u32,
-                                                        p as u32,
-                                                        drag.from_module as u32,
-                                                        drag.from_port as u32,
-                                                    ));
-                                                    dropped = true;
-                                                    *ctx.drag_success = true;
-                                                }
+                                                && drag.from_is_input
+                                            {
+                                                ctx.cable_actions.push(CableAction::Add(
+                                                    i as u32,
+                                                    p as u32,
+                                                    drag.from_module as u32,
+                                                    drag.from_port as u32,
+                                                ));
+                                                dropped = true;
+                                                *ctx.drag_success = true;
+                                            }
                                         }
                                         if dropped {
                                             *ctx.drag_state = None;

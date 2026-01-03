@@ -41,6 +41,7 @@ fn create_test_app() -> RackApp {
         ui_scale: 0.0,
         frame_rate_limit: 60.0,
         ui_theme: "dark".to_string(),
+        show_tooltips: true,
     }
 }
 
@@ -130,4 +131,17 @@ fn test_duplicate_positioning() {
     // Check if the new module is offset
     // Assuming default offset is consistent
     // We'd need to check exact positions if we knew the logic
+}
+
+#[test]
+fn test_show_tooltips_default() {
+    let app = create_test_app();
+    assert_eq!(app.show_tooltips, true);
+}
+
+#[test]
+fn test_show_tooltips_toggle() {
+    let mut app = create_test_app();
+    app.show_tooltips = false;
+    assert_eq!(app.show_tooltips, false);
 }

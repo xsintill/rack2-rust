@@ -263,7 +263,7 @@ impl Module for Dr909 {
     }
 
     fn hp(&self) -> usize {
-        40
+        48
     }
 
     fn get_input_buffer(&mut self, port: usize) -> Option<&mut [f32]> {
@@ -321,15 +321,15 @@ impl Module for Dr909 {
     fn param_name(&self, p: usize) -> String {
         match p {
             0 => "Mix Level".to_string(),
-            1 => "Accent Sens".to_string(),
+            1 => "Accent Sensitivity".to_string(),
             2 => "Kick Tone".to_string(),
             3 => "Kick Decay".to_string(),
             4 => "Snare Decay".to_string(),
-            5 => "Hats Decay".to_string(),
+            5 => "Hi-Hats Decay".to_string(),
             6 => "Clap Decay".to_string(),
-            7 => "Cym Decay".to_string(),
+            7 => "Cymbal Decay".to_string(),
             8 => "Tom Decay".to_string(),
-            9 => "Hats Tone".to_string(),
+            9 => "Hi-Hats Tone".to_string(),
             _ => format!("{}", p),
         }
     }

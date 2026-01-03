@@ -719,12 +719,8 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             });
 
             // Show tooltips
-            let mut show_tooltips = true;
-            if ui
-                .checkbox(&mut show_tooltips, RichText::new("Show tooltips").color(Color32::RED))
-                .clicked()
-            {
-                println!("Show tooltips clicked");
+            if ui.checkbox(&mut app.show_tooltips, "Show tooltips").clicked() {
+                app.save_settings();
             }
 
             // Sliders (Visual placeholders using progress bars)

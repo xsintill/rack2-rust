@@ -27,8 +27,18 @@ pub trait Module {
     fn param_name(&self, param: usize) -> String {
         format!("{}", param)
     }
+    fn input_name(&self, port: usize) -> String {
+        format!("Input {}", port + 1)
+    }
+    fn output_name(&self, port: usize) -> String {
+        format!("Output {}", port + 1)
+    }
     fn param_range(&self, _param: usize) -> std::ops::RangeInclusive<f32> {
         0.0..=1.0
+    }
+
+    fn param_quantize_step(&self, _param: usize) -> Option<f32> {
+        None
     }
 
     // Layout

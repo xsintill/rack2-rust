@@ -35,4 +35,5 @@ pub struct RenderContext<'a> {
     pub is_dirty: &'a mut bool,
     pub visual_positions: &'a [(usize, usize)], // (row, hp)
     pub undo_param_change: &'a mut Option<(usize, usize, f32)>, // (mod_idx, param_idx, old_val)
+    pub show_tooltips: bool,
 }

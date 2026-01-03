@@ -102,7 +102,7 @@ impl Module for SineOsc {
     }
 
     fn hp(&self) -> usize {
-        14
+        20
     }
 
     fn get_param(&self, param: usize) -> f32 {
@@ -121,12 +121,20 @@ impl Module for SineOsc {
 
     fn param_name(&self, param: usize) -> String {
         match param {
-            0 => "Freq".to_string(),
+            0 => "Frequency".to_string(),
             _ => format!("{}", param),
         }
     }
 
     fn param_range(&self, _param: usize) -> std::ops::RangeInclusive<f32> {
         20.0..=2000.0
+    }
+
+    fn param_quantize_step(&self, param: usize) -> Option<f32> {
+        if param == 0 {
+            Some(1.0) // 1 Hz steps for audio oscillator
+        } else {
+            None
+        }
     }
 }

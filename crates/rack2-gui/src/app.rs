@@ -24,6 +24,12 @@ struct AppSettings {
     frame_rate_limit: f32,
     #[serde(default = "default_ui_theme")]
     ui_theme: String,
+    #[serde(default = "default_show_tooltips")]
+    show_tooltips: bool,
+}
+
+fn default_show_tooltips() -> bool {
+    true
 }
 
 fn default_frame_rate() -> f32 {
@@ -41,6 +47,7 @@ impl Default for AppSettings {
             ui_scale: 0.0,
             frame_rate_limit: 60.0,
             ui_theme: "dark".to_string(),
+            show_tooltips: true,
         }
     }
 }
@@ -146,6 +153,7 @@ pub struct RackApp {
     pub ui_scale: f32,
     pub frame_rate_limit: f32,
     pub ui_theme: String,
+    pub show_tooltips: bool,
 }
 
 impl RackApp {
@@ -180,6 +188,7 @@ impl RackApp {
                 ui_scale: self.ui_scale,
                 frame_rate_limit: self.frame_rate_limit,
                 ui_theme: self.ui_theme.clone(),
+                show_tooltips: self.show_tooltips,
             };
             match serde_json::to_string_pretty(&settings) {
                 Ok(json) => {
@@ -333,6 +342,7 @@ impl RackApp {
         let ui_scale = settings.ui_scale;
         let frame_rate_limit = settings.frame_rate_limit;
         let ui_theme = settings.ui_theme;
+        let show_tooltips = settings.show_tooltips;
 
         // Apply UI scale
         if ui_scale > 0.0 {
@@ -503,6 +513,7 @@ impl RackApp {
             ui_scale,
             frame_rate_limit,
             ui_theme,
+            show_tooltips,
         }
     }
 
@@ -1272,6 +1283,7 @@ impl eframe::App for RackApp {
                         is_dirty: &mut self.is_dirty,
                         visual_positions: &visual_positions,
                         undo_param_change: &mut undo_param_change,
+                        show_tooltips: self.show_tooltips,
                     };
 
                     for (i, module) in engine.modules_mut().iter_mut().enumerate() {
