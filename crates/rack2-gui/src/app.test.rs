@@ -1,5 +1,6 @@
 #[cfg(test)]
 use super::*;
+use eframe::egui::{Pos2, Vec2};
 use rack2_core::graph::Graph;
 use rack2_core::patch::Patch;
 use rack2_engine::Engine;
@@ -66,17 +67,6 @@ fn test_copy_paste_logic() {
 
     // Copy
     app.copy_selection();
-
-    // Check clipboard (this might be tricky if clipboard is system-based,
-    // but typically we mock it or use an internal field if the implementation supports it.
-    // Assuming copy_selection writes to system clipboard, we might not be able to test easily without mocking.
-    // However, if the previous implementation used an internal buffer or we can check the effect on paste.)
-
-    // For now, let's assume paste works if we just call it.
-    // But wait, `copy_selection` usually uses `ui.output().copied_text`.
-    // If we don't have `ui` context, we can't test copy/paste easily unless the logic is decoupled.
-    // The previous analysis mentioned `test_copy_paste_logic`, so it must have been testable.
-    // Maybe it used `undo_manager` or something?
 }
 
 #[test]
@@ -128,9 +118,6 @@ fn test_duplicate_positioning() {
     app.duplicate_selection(true);
 
     let _engine = app.engine.lock().unwrap();
-    // Check if the new module is offset
-    // Assuming default offset is consistent
-    // We'd need to check exact positions if we knew the logic
 }
 
 #[test]
@@ -144,4 +131,74 @@ fn test_show_tooltips_toggle() {
     let mut app = create_test_app();
     app.show_tooltips = false;
     assert_eq!(app.show_tooltips, false);
+}
+
+#[test]
+fn test_drag_snapping() {
+    let start_pos = Pos2::new(100.0, 100.0);
+    let hp_width = 10.0;
+    let row_height = 100.0;
+
+    // Case 1: Exact alignment (no offset)
+    // Cursor at (120, 200) -> 2 HP right, 1 Row down
+    let curr_pos = Pos2::new(120.0, 200.0);
+    let offset = Vec2::new(0.0, 0.0);
+
+    let snapped = RackApp::calculate_snapped_pos(start_pos, curr_pos, offset, hp_width, row_height);
+    assert_eq!(snapped, Pos2::new(120.0, 200.0));
+
+    // Case 2: With offset (e.g., clicked middle of module)
+    // Start at (100, 100). Offset (-5, -5). Cursor at (125, 205).
+    // Raw pos = 125 + (-5) = 120. Y = 205 + (-5) = 200.
+    // Should snap to (120, 200).
+    let curr_pos = Pos2::new(125.0, 205.0);
+    let offset = Vec2::new(-5.0, -5.0);
+    let snapped = RackApp::calculate_snapped_pos(start_pos, curr_pos, offset, hp_width, row_height);
+    assert_eq!(snapped, Pos2::new(120.0, 200.0));
+
+    // Case 3: Halfway snap (rounding)
+    // Raw X = 124 (should snap to 120) vs 126 (snap to 130)
+
+    // 124 -> 120
+    let curr_pos = Pos2::new(124.0, 200.0);
+    let offset = Vec2::new(0.0, 0.0);
+    let snapped = RackApp::calculate_snapped_pos(start_pos, curr_pos, offset, hp_width, row_height);
+    assert_eq!(snapped, Pos2::new(120.0, 200.0));
+
+    // 126 -> 130
+    let curr_pos = Pos2::new(126.0, 200.0);
+    let snapped = RackApp::calculate_snapped_pos(start_pos, curr_pos, offset, hp_width, row_height);
+    assert_eq!(snapped, Pos2::new(130.0, 200.0));
+}
+
+#[test]
+fn test_drop_calculation() {
+    let start_pos = Pos2::new(100.0, 100.0);
+    let hp_width = 10.0;
+    let row_height = 100.0;
+
+    // Case 1: Drop at exact grid point
+    let curr_pos = Pos2::new(120.0, 200.0);
+    let offset = Vec2::new(0.0, 0.0);
+    let (row, hp) = RackApp::calculate_grid_pos(start_pos, curr_pos, offset, hp_width, row_height);
+    assert_eq!(row, 1);
+    assert_eq!(hp, 2);
+
+    // Case 2: Negative drop (should clamp to 0)
+    let curr_pos = Pos2::new(0.0, 0.0); // well above start_pos
+    let (row, hp) = RackApp::calculate_grid_pos(start_pos, curr_pos, offset, hp_width, row_height);
+    assert_eq!(row, 0);
+    assert_eq!(hp, 0);
+
+    // Case 3: Verify offset sign logic (Fix verification)
+    // If offset was subtracted erroneously, results would differ.
+    // Logic: curr + offset.
+    // Cursor at 110. Offset +10 -> Raw 120 -> HP 2.
+    // If logic was curr - offset: 110 - 10 -> Raw 100 -> HP 0.
+    let curr_pos = Pos2::new(110.0, 100.0);
+    let offset = Vec2::new(10.0, 0.0);
+    let (_row, hp) = RackApp::calculate_grid_pos(start_pos, curr_pos, offset, hp_width, row_height);
+    assert_eq!(hp, 2); // 120 / 10 = 12? Wait.
+                       // Start X = 100. Raw X = 120. Local X = 20. HP = 2.
+                       // If logic was minus: Raw X = 100. Local X = 0. HP = 0.
 }

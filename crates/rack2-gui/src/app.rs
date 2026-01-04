@@ -330,6 +330,35 @@ impl RackApp {
         }
     }
 
+    pub fn calculate_snapped_pos(
+        start_pos: Pos2,
+        curr_pos: Pos2,
+        offset: egui::Vec2,
+        hp_width: f32,
+        row_height: f32,
+    ) -> Pos2 {
+        let raw_pos = curr_pos + offset;
+        let local_pos = raw_pos - start_pos;
+        let snapped_hp = (local_pos.x / hp_width).round();
+        let snapped_row = (local_pos.y / row_height).round();
+
+        start_pos + egui::vec2(snapped_hp * hp_width, snapped_row * row_height)
+    }
+
+    pub fn calculate_grid_pos(
+        start_pos: Pos2,
+        curr_pos: Pos2,
+        offset: egui::Vec2,
+        hp_width: f32,
+        row_height: f32,
+    ) -> (usize, usize) {
+        let raw_pos = curr_pos + offset;
+        let local_pos = raw_pos - start_pos;
+        let hp = (local_pos.x / hp_width).round().max(0.0) as usize;
+        let row = (local_pos.y / row_height).round().max(0.0) as usize;
+        (row, hp)
+    }
+
     pub fn new(cc: &eframe::CreationContext) -> Self {
         // Initialize Engine
         let graph = Graph::default();
@@ -1292,9 +1321,13 @@ impl eframe::App for RackApp {
                         if let Some(&(row, hp)) = visual_positions.get(i) {
                             let pos = if let Some(drag) = ctx.module_drag.as_ref() {
                                 if drag.index == i {
-                                    // If dragging, use cursor pos + offset
-                                    ui.input(|i| i.pointer.hover_pos().unwrap_or(start_pos))
-                                        + drag.offset
+                                    RackApp::calculate_snapped_pos(
+                                        start_pos,
+                                        ui.input(|i| i.pointer.hover_pos().unwrap_or(start_pos)),
+                                        drag.offset,
+                                        hp_width,
+                                        row_height,
+                                    )
                                 } else {
                                     start_pos
                                         + egui::vec2(hp as f32 * hp_width, row as f32 * row_height)
@@ -1345,10 +1378,13 @@ impl eframe::App for RackApp {
                         if let (Some(curr_pos), Some(start_pos)) =
                             (ui.input(|i| i.pointer.hover_pos()), self.grid_start_pos)
                         {
-                            let module_top_left = curr_pos + drag.offset;
-                            let local_pos = module_top_left - start_pos;
-                            let hp = (local_pos.x / hp_width).round().max(0.0) as usize;
-                            let row = (local_pos.y / row_height).round().max(0.0) as usize;
+                            let (row, hp) = RackApp::calculate_grid_pos(
+                                start_pos,
+                                curr_pos,
+                                drag.offset,
+                                hp_width,
+                                row_height,
+                            );
 
                             engine.set_module_position(drag.index, row, hp);
                             self.is_dirty = true;
