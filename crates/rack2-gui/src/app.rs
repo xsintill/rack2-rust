@@ -1286,6 +1286,8 @@ impl eframe::App for RackApp {
                         show_tooltips: self.show_tooltips,
                     };
 
+                    let mut any_module_hovered = false;
+
                     for (i, module) in engine.modules_mut().iter_mut().enumerate() {
                         if let Some(&(row, hp)) = visual_positions.get(i) {
                             let pos = if let Some(drag) = ctx.module_drag.as_ref() {
@@ -1306,6 +1308,12 @@ impl eframe::App for RackApp {
                                 pos,
                                 egui::vec2(module.hp() as f32 * hp_width, row_height),
                             );
+
+                            if let Some(pointer_pos) = ui.input(|i| i.pointer.hover_pos()) {
+                                if rect.contains(pointer_pos) {
+                                    any_module_hovered = true;
+                                }
+                            }
 
                             let is_dragged = ctx.module_drag.as_ref().is_some_and(|d| d.index == i);
 
@@ -1432,11 +1440,17 @@ impl eframe::App for RackApp {
                         && self.drag_state.is_none()
                         && !self.cable_hovered
                         && self.hovered_port.is_none()
+                        && !any_module_hovered
                     {
                         self.selection_drag_start = ui.input(|i| i.pointer.hover_pos());
                         if !ui.input(|i| i.modifiers.shift) {
                             self.selected_modules.clear();
                         }
+                    }
+
+                    // Cancel selection if module drag started
+                    if self.module_drag.is_some() {
+                        self.selection_drag_start = None;
                     }
 
                     if let Some(start) = self.selection_drag_start {
