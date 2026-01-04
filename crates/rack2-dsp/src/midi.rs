@@ -182,3 +182,7 @@ impl Module for MidiInput {
     }
     fn set_param(&mut self, _param: usize, _value: f32) {}
 }
+
+#[cfg(test)]
+#[path = "midi.test.rs"]
+mod tests;

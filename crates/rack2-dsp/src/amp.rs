@@ -84,6 +84,10 @@ impl Module for Gain {
     }
 }
 
+#[cfg(test)]
+#[path = "amp.test.rs"]
+mod tests;
+
 pub struct VCA {
     level: f32,
     input_buffer: Vec<f32>,

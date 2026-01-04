@@ -1,9 +1,9 @@
 use rack2_plugin_api::Module;
 
 pub struct Distortion {
-    drive: f32,   // pre-gain before waveshaper
-    mix: f32,     // dry/wet mix [0..1]
-    level: f32,   // post level/output gain
+    drive: f32, // pre-gain before waveshaper
+    mix: f32,   // dry/wet mix [0..1]
+    level: f32, // post level/output gain
     input_buffer: Vec<f32>,
     output_buffer: Vec<f32>,
 }
@@ -119,3 +119,7 @@ impl Module for Distortion {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "distortion.test.rs"]
+mod tests;

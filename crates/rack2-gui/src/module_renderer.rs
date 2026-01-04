@@ -151,7 +151,6 @@ pub fn draw_module(
                                                     from_module: c.from_module as usize,
                                                     from_port: c.from_port as usize,
                                                     from_is_input: false,
-                                                    original_cable: Some(c),
                                                 });
                                             } else {
                                                 // No existing cable: do not start a new cable here on simple drag
@@ -283,7 +282,6 @@ pub fn draw_module(
                                                     from_module: c.to_module as usize,
                                                     from_port: c.to_port as usize,
                                                     from_is_input: true,
-                                                    original_cable: Some(c),
                                                 });
                                             } else {
                                                 // No existing cable: allow creating a new cable from output
@@ -291,7 +289,6 @@ pub fn draw_module(
                                                     from_module: i,
                                                     from_port: p,
                                                     from_is_input: false,
-                                                    original_cable: None,
                                                 });
                                             }
                                         }

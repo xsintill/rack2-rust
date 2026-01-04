@@ -102,3 +102,7 @@ pub mod time {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "lib.test.rs"]
+mod tests;

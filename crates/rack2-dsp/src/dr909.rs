@@ -160,7 +160,7 @@ impl Module for Dr909 {
                 let out = (s * e + click) * accent_gain;
                 self.voice_out[0][i] = out;
                 self.env_time[0] += dt;
-                if e < 1e-3 {
+                if e < 1e-3 && self.env_time[0] > 0.01 {
                     self.env_active[0] = false;
                 }
             }
@@ -174,7 +174,7 @@ impl Module for Dr909 {
                 let out = (noise + tone) * e * accent_gain;
                 self.voice_out[1][i] = out;
                 self.env_time[1] += dt;
-                if e < 1e-3 {
+                if e < 1e-3 && self.env_time[1] > 0.01 {
                     self.env_active[1] = false;
                 }
             }
@@ -190,7 +190,7 @@ impl Module for Dr909 {
                     let out = (n) * e * accent_gain;
                     self.voice_out[hv][i] = out;
                     self.env_time[hv] += dt;
-                    if e < 1e-3 {
+                    if e < 1e-3 && self.env_time[hv] > 0.01 {
                         self.env_active[hv] = false;
                     }
                 }
@@ -203,7 +203,7 @@ impl Module for Dr909 {
                 let out = 0.9 * self.white_noise() * burst * e * accent_gain;
                 self.voice_out[4][i] = out;
                 self.env_time[4] += dt;
-                if e < 1e-3 {
+                if e < 1e-3 && self.env_time[4] > 0.01 {
                     self.env_active[4] = false;
                 }
             }
@@ -220,7 +220,7 @@ impl Module for Dr909 {
                 let out = 0.15 * sum * e * accent_gain;
                 self.voice_out[5][i] = out;
                 self.env_time[5] += dt;
-                if e < 1e-3 {
+                if e < 1e-3 && self.env_time[5] > 0.01 {
                     self.env_active[5] = false;
                 }
             }
@@ -236,7 +236,7 @@ impl Module for Dr909 {
                         (2.0 * std::f32::consts::PI * self.tom_phases[tv]).sin() * e * accent_gain;
                     self.voice_out[v][i] = out;
                     self.env_time[v] += dt;
-                    if e < 1e-3 {
+                    if e < 1e-3 && self.env_time[v] > 0.01 {
                         self.env_active[v] = false;
                     }
                 }
@@ -350,3 +350,7 @@ impl Module for Dr909 {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "dr909.test.rs"]
+mod tests;

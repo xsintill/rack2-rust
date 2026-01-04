@@ -179,3 +179,7 @@ impl Module for ADSR {
         0.0..=2.0
     }
 }
+
+#[cfg(test)]
+#[path = "env.test.rs"]
+mod tests;

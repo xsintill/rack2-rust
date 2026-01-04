@@ -1,7 +1,9 @@
 use crate::constants::{HP_WIDTH, ROW_HEIGHT};
 use crate::menu::show_menu_bar;
 use crate::module_renderer::draw_module;
+use crate::settings::AppSettings;
 use crate::types::{CableAction, DragState, ModuleDragState, RenderContext};
+use crate::undo::UndoManager;
 use directories::UserDirs;
 use eframe::egui::{self, Color32, Key, Pos2};
 use midir::{Ignore, MidiInput, MidiInputConnection};
@@ -14,111 +16,6 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-
-#[derive(serde::Serialize, serde::Deserialize)]
-struct AppSettings {
-    recent_files: Vec<PathBuf>,
-    #[serde(default)]
-    ui_scale: f32,
-    #[serde(default = "default_frame_rate")]
-    frame_rate_limit: f32,
-    #[serde(default = "default_ui_theme")]
-    ui_theme: String,
-    #[serde(default = "default_show_tooltips")]
-    show_tooltips: bool,
-}
-
-fn default_show_tooltips() -> bool {
-    true
-}
-
-fn default_frame_rate() -> f32 {
-    60.0
-}
-
-fn default_ui_theme() -> String {
-    "dark".to_string()
-}
-
-impl Default for AppSettings {
-    fn default() -> Self {
-        Self {
-            recent_files: Vec::new(),
-            ui_scale: 0.0,
-            frame_rate_limit: 60.0,
-            ui_theme: "dark".to_string(),
-            show_tooltips: true,
-        }
-    }
-}
-
-use std::collections::VecDeque;
-
-pub struct HistoryState {
-    pub json: String,
-    pub action_name: String,
-}
-
-pub struct UndoManager {
-    undo_stack: VecDeque<HistoryState>,
-    redo_stack: VecDeque<HistoryState>,
-    max_history: usize,
-}
-
-impl Default for UndoManager {
-    fn default() -> Self {
-        Self { undo_stack: VecDeque::new(), redo_stack: VecDeque::new(), max_history: 100 }
-    }
-}
-
-impl UndoManager {
-    pub fn push_state(&mut self, state: String, action_name: String) {
-        // If the new state is identical to the last state, don't push
-        if let Some(last) = self.undo_stack.back() {
-            if last.json == state {
-                return;
-            }
-        }
-
-        self.undo_stack.push_back(HistoryState { json: state, action_name });
-        if self.undo_stack.len() > self.max_history {
-            self.undo_stack.pop_front();
-        }
-        self.redo_stack.clear();
-    }
-
-    pub fn undo(&mut self, current_state: String) -> Option<(String, String)> {
-        if let Some(prev_state) = self.undo_stack.pop_back() {
-            self.redo_stack.push_back(HistoryState {
-                json: current_state,
-                action_name: prev_state.action_name.clone(),
-            });
-            Some((prev_state.json, prev_state.action_name))
-        } else {
-            None
-        }
-    }
-
-    pub fn redo(&mut self, current_state: String) -> Option<(String, String)> {
-        if let Some(next_state) = self.redo_stack.pop_back() {
-            self.undo_stack.push_back(HistoryState {
-                json: current_state,
-                action_name: next_state.action_name.clone(),
-            });
-            Some((next_state.json, next_state.action_name))
-        } else {
-            None
-        }
-    }
-
-    pub fn get_undo_name(&self) -> Option<&str> {
-        self.undo_stack.back().map(|s| s.action_name.as_str())
-    }
-
-    pub fn get_redo_name(&self) -> Option<&str> {
-        self.redo_stack.back().map(|s| s.action_name.as_str())
-    }
-}
 
 pub struct RackApp {
     pub engine: Arc<Mutex<Engine>>,
@@ -146,6 +43,7 @@ pub struct RackApp {
     pub help_text: String,
     pub undo_manager: UndoManager,
     pub selected_modules: std::collections::HashSet<usize>,
+    #[allow(dead_code)]
     pub scroll_to_selection: bool,
     pub selection_drag_start: Option<Pos2>,
     pub grid_start_pos: Option<Pos2>,

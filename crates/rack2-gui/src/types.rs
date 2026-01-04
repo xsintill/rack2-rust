@@ -12,7 +12,7 @@ pub struct DragState {
     pub from_module: usize,
     pub from_port: usize,
     pub from_is_input: bool,
-    pub original_cable: Option<Cable>,
+    // pub original_cable: Option<Cable>, // Removed unused field
 }
 
 #[derive(Debug, Clone)]

@@ -31,3 +31,7 @@ impl SchmittTrigger {
         self.state
     }
 }
+
+#[cfg(test)]
+#[path = "util.test.rs"]
+mod tests;

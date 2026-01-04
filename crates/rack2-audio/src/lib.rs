@@ -34,6 +34,10 @@ pub mod offline {
     }
 }
 
+#[cfg(test)]
+#[path = "lib.test.rs"]
+mod tests;
+
 pub mod realtime {
     use crate::AudioBackend;
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};

@@ -3026,6 +3026,7 @@ name = "rack2-audio"
 version = "0.1.0"
 dependencies = [
  "cpal 0.16.0",
+ "rack2-core",
  "rack2-engine",
 ]
 

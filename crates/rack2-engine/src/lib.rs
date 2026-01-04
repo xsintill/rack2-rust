@@ -386,3 +386,7 @@ impl Engine {
         &self.output_buffer
     }
 }
+
+#[cfg(test)]
+#[path = "lib.test.rs"]
+mod tests;

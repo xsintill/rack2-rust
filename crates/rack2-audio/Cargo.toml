@@ -8,3 +8,5 @@ license = "GPL-3.0-or-later"
 cpal = "0.16.0"
 rack2-engine = { path = "../rack2-engine" }
 
+[dev-dependencies]
+rack2-core = { path = "../rack2-core" }

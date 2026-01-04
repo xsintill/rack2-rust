@@ -133,3 +133,7 @@ impl Module for Sequencer {
         0.0..=1.0
     }
 }
+
+#[cfg(test)]
+#[path = "seq.test.rs"]
+mod tests;

@@ -2,7 +2,9 @@ mod app;
 mod constants;
 mod menu;
 mod module_renderer;
+mod settings;
 mod types;
+mod undo;
 
 fn main() -> eframe::Result<()> {
     let native_options = eframe::NativeOptions {

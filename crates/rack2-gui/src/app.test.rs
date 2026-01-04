@@ -123,14 +123,14 @@ fn test_duplicate_positioning() {
 #[test]
 fn test_show_tooltips_default() {
     let app = create_test_app();
-    assert_eq!(app.show_tooltips, true);
+    assert!(app.show_tooltips);
 }
 
 #[test]
 fn test_show_tooltips_toggle() {
     let mut app = create_test_app();
     app.show_tooltips = false;
-    assert_eq!(app.show_tooltips, false);
+    assert!(!app.show_tooltips);
 }
 
 #[test]
