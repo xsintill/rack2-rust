@@ -167,3 +167,7 @@ impl Module for VCF {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "filter.test.rs"]
+mod tests;

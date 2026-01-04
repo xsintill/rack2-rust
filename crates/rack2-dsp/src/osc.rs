@@ -138,3 +138,7 @@ impl Module for SineOsc {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "osc.test.rs"]
+mod tests;

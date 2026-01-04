@@ -204,3 +204,7 @@ impl Module for LFO {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "lfo.test.rs"]
+mod tests;

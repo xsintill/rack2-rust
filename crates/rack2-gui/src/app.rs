@@ -1292,7 +1292,7 @@ impl eframe::App for RackApp {
                                 if drag.index == i {
                                     // If dragging, use cursor pos + offset
                                     ui.input(|i| i.pointer.hover_pos().unwrap_or(start_pos))
-                                        - drag.offset
+                                        + drag.offset
                                 } else {
                                     start_pos
                                         + egui::vec2(hp as f32 * hp_width, row as f32 * row_height)
@@ -1323,6 +1323,29 @@ impl eframe::App for RackApp {
                                 engine.remove_cable(idx);
                             }
                         }
+                    }
+
+                    // Handle Module Drop
+                    let mut drop_action = None;
+                    if let Some(drag) = self.module_drag.as_ref() {
+                        if ui.input(|i| i.pointer.primary_released()) {
+                            drop_action = Some(drag.clone());
+                        }
+                    }
+
+                    if let Some(drag) = drop_action {
+                        if let (Some(curr_pos), Some(start_pos)) =
+                            (ui.input(|i| i.pointer.hover_pos()), self.grid_start_pos)
+                        {
+                            let module_top_left = curr_pos + drag.offset;
+                            let local_pos = module_top_left - start_pos;
+                            let hp = (local_pos.x / hp_width).round().max(0.0) as usize;
+                            let row = (local_pos.y / row_height).round().max(0.0) as usize;
+
+                            engine.set_module_position(drag.index, row, hp);
+                            self.is_dirty = true;
+                        }
+                        self.module_drag = None;
                     }
 
                     // Draw Cables
