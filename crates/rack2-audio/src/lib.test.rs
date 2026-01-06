@@ -182,6 +182,50 @@ fn test_real_backend_instantiation() {
 }
 
 #[test]
+fn test_real_impl_coverage() {
+    // 1. Test RealHost creation
+    let real_host = crate::cpal_impl::RealHost::new();
+
+    // 2. Test default_output_device
+    let device = real_host.default_output_device();
+
+    if let Some(device) = device {
+        // 3. Test default_output_config
+        let config_result = device.default_output_config();
+
+        if let Ok(config) = config_result {
+            let graph = Graph::default();
+            let patch = Patch::default();
+            let engine = Arc::new(Mutex::new(Engine::new(graph, patch)));
+
+            // 4. Test build_output_stream SUCCESS
+            let stream_result = device.build_output_stream(&config, engine.clone());
+
+            if let Ok(stream) = stream_result {
+                // 5. Test play
+                // We don't want to actually hear sound or block for long, so we just call it.
+                // It might fail if device is exclusive, but we just want to cover the code.
+                let _ = stream.play();
+                // Sleep briefly to allow the callback to run (covering the closure in build_output_stream)
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+
+            // 6. Test build_output_stream FAILURE (to cover map_err)
+            // Create an invalid config
+            let mut invalid_config = config.clone();
+            // Set an unsupported sample rate (e.g. 0 or very high)
+            invalid_config.sample_rate = cpal::SampleRate(0);
+
+            let fail_stream = device.build_output_stream(&invalid_config, engine.clone());
+            // This SHOULD fail and cover the map_err path
+            assert!(fail_stream.is_err());
+        }
+    } else {
+        println!("No audio device found, skipping device tests");
+    }
+}
+
+#[test]
 fn test_cpal_helpers() {
     // Test cpal_err_to_string
     let err = "some error";
