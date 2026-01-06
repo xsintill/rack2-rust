@@ -38,87 +38,60 @@ pub mod offline {
 #[path = "lib.test.rs"]
 mod tests;
 
+mod cpal_impl;
+
 pub mod realtime {
+    use crate::cpal_impl::RealHost;
     use crate::AudioBackend;
-    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use rack2_engine::Engine;
     use std::sync::{Arc, Mutex};
 
+    // --- Traits for dependency injection ---
+
+    pub trait AudioHost: Send + Sync {
+        fn default_output_device(&self) -> Option<Box<dyn AudioDevice>>;
+    }
+
+    pub trait AudioDevice: Send + Sync {
+        fn default_output_config(&self) -> Result<cpal::StreamConfig, String>;
+        fn build_output_stream(
+            &self,
+            config: &cpal::StreamConfig,
+            engine: Arc<Mutex<Engine>>,
+        ) -> Result<Box<dyn AudioStream>, String>;
+    }
+
+    pub trait AudioStream: Send + Sync {
+        fn play(&self) -> Result<(), String>;
+    }
+
+    // --- Backend ---
+
     pub struct CpalBackend {
         engine: Arc<Mutex<Engine>>,
-        stream: Option<cpal::Stream>,
+        stream: Option<Box<dyn AudioStream>>,
+        host: Box<dyn AudioHost>,
     }
 
     impl CpalBackend {
         pub fn new(engine: Arc<Mutex<Engine>>) -> Self {
-            Self { engine, stream: None }
+            Self { engine, stream: None, host: Box::new(RealHost::new()) }
+        }
+
+        /// Constructor for testing with mock host
+        pub fn new_with_host(engine: Arc<Mutex<Engine>>, host: Box<dyn AudioHost>) -> Self {
+            Self { engine, stream: None, host }
         }
     }
 
     impl AudioBackend for CpalBackend {
         fn start(&mut self) -> Result<(), String> {
-            let host = cpal::default_host();
+            let device = self.host.default_output_device().ok_or("no output device available")?;
+            let config = device.default_output_config()?;
 
-            let device = host.default_output_device().ok_or("no output device available")?;
-            let config = device.default_output_config().map_err(|e| e.to_string())?;
+            let stream = device.build_output_stream(&config, self.engine.clone())?;
 
-            let engine = self.engine.clone();
-            let channels = config.channels() as usize;
-
-            // Simple ring buffer or just block processing inline?
-            // For now, we'll process blocks on demand. This is risky for dropouts but simple.
-            // A ring buffer is better, but requires more infrastructure.
-            // Let's assume the callback buffer size aligns with our block size or we buffer appropriately.
-            // Actually, mismatch is guaranteed. We need a ring buffer.
-            // But for a "Hello World", let's just process whatever the callback asks for,
-            // even if it's not aligned to block boundaries, by iterating sample by sample
-            // OR by buffering.
-
-            // SIMPLIFICATION: Just fill the buffer with zeroes for now to prove CPAL works,
-            // then wire engine.
-
-            // BETTER: Use a small ring buffer or `rb` crate.
-            // Or, just process 64-sample blocks and write them into the output stream.
-
-            let stream = device
-                .build_output_stream(
-                    &config.into(),
-                    move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
-                        let mut engine = engine.lock().unwrap();
-                        // Ideally we process `engine.process_block()` which gives 64 samples.
-                        // If data needs N samples, we copy what we can.
-
-                        // Very naive implementation: process 64 samples, copy to output.
-                        // If output is larger, process again.
-                        // Discards unused samples if not aligned (bad).
-                        // But let's try to just fill `data`.
-
-                        let mut written = 0;
-                        while written < data.len() {
-                            let block = engine.process_block(); // returns &[f32] of len 64
-                            let to_write = std::cmp::min(block.len(), data.len() - written);
-
-                            // Mono expansion to stereo if needed
-                            if channels == 2 {
-                                for i in 0..to_write {
-                                    let sample = block[i];
-                                    data[written + 2 * i] = sample;
-                                    data[written + 2 * i + 1] = sample;
-                                }
-                                written += to_write * 2;
-                            } else {
-                                // Assume mono
-                                data[written..(written + to_write)].copy_from_slice(&block[..to_write]);
-                                written += to_write;
-                            }
-                        }
-                    },
-                    move |err| eprintln!("an error occurred on stream: {}", err),
-                    None,
-                )
-                .map_err(|e| e.to_string())?;
-
-            stream.play().map_err(|e| e.to_string())?;
+            stream.play()?;
             self.stream = Some(stream);
             Ok(())
         }
@@ -126,6 +99,48 @@ pub mod realtime {
         fn stop(&mut self) -> Result<(), String> {
             self.stream = None;
             Ok(())
+        }
+    }
+
+    /// Converts a CPAL error to a String.
+    pub fn cpal_err_to_string<E: ToString>(e: E) -> String {
+        e.to_string()
+    }
+
+    /// Logs a stream error.
+    pub fn log_stream_error(err: cpal::StreamError) {
+        eprintln!("an error occurred on stream: {}", err);
+    }
+
+    /// Fills the output buffer with audio from the engine.
+    ///
+    /// This function is extracted to allow unit testing of the audio processing logic
+    /// without requiring an active audio device.
+    pub fn fill_audio_buffer(engine: &mut Engine, data: &mut [f32], channels: usize) {
+        let mut written = 0;
+        while written < data.len() {
+            let block = engine.process_block(); // returns &[f32] of len 64
+
+            // Calculate to_write carefully to avoid overflow in stereo
+            let to_write = if channels == 2 {
+                std::cmp::min(block.len(), (data.len() - written) / 2)
+            } else {
+                std::cmp::min(block.len(), data.len() - written)
+            };
+
+            // Mono expansion to stereo if needed
+            if channels == 2 {
+                for i in 0..to_write {
+                    let sample = block[i];
+                    data[written + 2 * i] = sample;
+                    data[written + 2 * i + 1] = sample;
+                }
+                written += to_write * 2;
+            } else {
+                // Assume mono
+                data[written..(written + to_write)].copy_from_slice(&block[..to_write]);
+                written += to_write;
+            }
         }
     }
 }
