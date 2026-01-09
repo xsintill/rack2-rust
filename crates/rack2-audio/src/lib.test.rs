@@ -278,3 +278,15 @@ fn test_fill_audio_buffer_partial() {
     let mut buffer = vec![0.0; 100];
     crate::realtime::fill_audio_buffer(&mut engine, &mut buffer, 1);
 }
+
+#[test]
+fn test_fill_audio_buffer_stereo_odd() {
+    let graph = Graph::default();
+    let patch = Patch::default();
+    let mut engine = Engine::new(graph, patch);
+
+    // Odd buffer size for stereo (should not happen in practice but shouldn't hang)
+    let mut buffer = vec![0.0; 101];
+    crate::realtime::fill_audio_buffer(&mut engine, &mut buffer, 2);
+    // Should fill 100 samples and leave 1, and return.
+}

@@ -128,6 +128,10 @@ pub mod realtime {
                 std::cmp::min(block.len(), data.len() - written)
             };
 
+            if to_write == 0 {
+                break;
+            }
+
             // Mono expansion to stereo if needed
             if channels == 2 {
                 for i in 0..to_write {
