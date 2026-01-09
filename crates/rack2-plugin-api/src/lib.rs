@@ -46,3 +46,7 @@ pub trait Module {
         10
     } // Width in HP units (default 10)
 }
+
+#[cfg(test)]
+#[path = "lib.test.rs"]
+mod tests;
