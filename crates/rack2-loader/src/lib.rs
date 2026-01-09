@@ -90,6 +90,10 @@ pub fn load_from_json_offset(
     Ok(())
 }
 
+#[cfg(test)]
+#[path = "lib.test.rs"]
+mod tests;
+
 pub fn load_from_json(json: &str, engine: &mut Engine) -> Result<(), String> {
     load_from_json_offset(json, engine, 0, 0)
 }
