@@ -84,3 +84,27 @@ fn test_distortion_process() {
     let output = dist.get_output_buffer(0).unwrap();
     assert_eq!(output[0], 0.25);
 }
+
+#[test]
+fn test_distortion_coverage_completion() {
+    let mut dist = Distortion::default(); // Covers Default impl
+
+    // 1. Param Ranges
+    assert_eq!(dist.param_range(0), 0.0..=20.0);
+    assert_eq!(dist.param_range(1), 0.0..=1.0);
+    assert_eq!(dist.param_range(2), 0.0..=2.0);
+    assert_eq!(dist.param_range(99), 0.0..=1.0); // Default case
+
+    // 2. Param Name default case
+    assert_eq!(dist.param_name(99), "99");
+
+    // 3. Get/Set Param default cases
+    dist.set_param(99, 123.0); // Should be ignored
+    assert_eq!(dist.get_param(99), 0.0); // Should return 0.0
+
+    // 4. Buffer resizing (Process block with different size)
+    // Initial size is 64 (from new()). Process with 128.
+    dist.process_block(128, 44100.0);
+    assert_eq!(dist.get_input_buffer(0).unwrap().len(), 128);
+    assert_eq!(dist.get_output_buffer(0).unwrap().len(), 128);
+}
