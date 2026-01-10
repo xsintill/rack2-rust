@@ -13,11 +13,7 @@ pub struct UndoManager {
 
 impl Default for UndoManager {
     fn default() -> Self {
-        Self {
-            undo_stack: VecDeque::new(),
-            redo_stack: VecDeque::new(),
-            max_history: 100,
-        }
+        Self { undo_stack: VecDeque::new(), redo_stack: VecDeque::new(), max_history: 100 }
     }
 }
 
@@ -30,8 +26,7 @@ impl UndoManager {
             }
         }
 
-        self.undo_stack
-            .push_back(HistoryState { json: state, action_name });
+        self.undo_stack.push_back(HistoryState { json: state, action_name });
         if self.undo_stack.len() > self.max_history {
             self.undo_stack.pop_front();
         }
@@ -70,3 +65,7 @@ impl UndoManager {
         self.redo_stack.back().map(|s| s.action_name.as_str())
     }
 }
+
+#[cfg(test)]
+#[path = "undo.test.rs"]
+mod tests;
