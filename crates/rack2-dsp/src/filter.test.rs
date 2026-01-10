@@ -92,3 +92,30 @@ fn test_vcf_quantization() {
     // Param 1 is Resonance
     assert_eq!(vcf.param_quantize_step(1), None);
 }
+
+#[test]
+fn test_vcf_coverage_completion() {
+    let mut vcf = VCF::default(); // Covers Default impl
+
+    // 1. Invalid Param Access
+    vcf.set_param(99, 1.0); // Should be ignored
+    assert_eq!(vcf.get_param(99), 0.0); // Should return default 0.0
+
+    // 2. Invalid Param Name
+    assert_eq!(vcf.param_name(99), "99");
+
+    // 3. Param Range & Quantize Step for other params
+    assert_eq!(vcf.param_range(99), 0.0..=1.0);
+    assert_eq!(vcf.param_quantize_step(99), None);
+
+    // 4. Buffer Resizing Logic - Verify all buffers are resized
+    vcf.process_block(128, 44100.0);
+    assert_eq!(vcf.get_input_buffer(0).unwrap().len(), 128); // Input
+    assert_eq!(vcf.get_input_buffer(1).unwrap().len(), 128); // Freq CV
+    assert_eq!(vcf.get_input_buffer(2).unwrap().len(), 128); // Res CV
+
+    assert_eq!(vcf.get_output_buffer(0).unwrap().len(), 128); // Low
+    assert_eq!(vcf.get_output_buffer(1).unwrap().len(), 128); // High
+    assert_eq!(vcf.get_output_buffer(2).unwrap().len(), 128); // Band
+    assert_eq!(vcf.get_output_buffer(3).unwrap().len(), 128); // Notch
+}
