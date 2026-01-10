@@ -150,3 +150,35 @@ fn test_midi_input_process() {
     let gate_out = module.get_output_buffer(1).unwrap();
     assert_eq!(gate_out[0], 0.0);
 }
+
+#[test]
+fn test_midi_coverage_completion() {
+    // 1. Default implementation
+    let mut module = MidiInput::default();
+    assert_eq!(module.name(), "MidiInput");
+
+    // 2. Input buffer (always None)
+    assert!(module.get_input_buffer(0).is_none());
+
+    // 3. Params (no params)
+    assert_eq!(module.get_param(0), 0.0);
+    module.set_param(0, 1.0); // Should do nothing
+
+    // 4. Resize buffers
+    // Default size in new() is 64. Use 128 to trigger resize.
+    let block_size = 128;
+    let sample_rate = 44100.0;
+    module.process_block(block_size, sample_rate);
+
+    // Verify resize happened
+    assert_eq!(module.get_output_buffer(0).unwrap().len(), 128);
+    assert_eq!(module.get_output_buffer(1).unwrap().len(), 128);
+    assert_eq!(module.get_output_buffer(2).unwrap().len(), 128);
+
+    // 5. MidiMessage traits (Clone, Copy, Debug)
+    let msg = MidiMessage::NoteOn { note: 60, velocity: 100 };
+    let _msg_clone = msg.clone();
+    let _msg_copy = msg; // Copy
+    let debug_str = format!("{:?}", msg);
+    assert!(debug_str.contains("NoteOn"));
+}
