@@ -6,8 +6,16 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+#[cfg(test)]
+#[path = "main.test.rs"]
+mod tests;
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    run(&args, u64::MAX);
+}
+
+fn run(args: &[String], max_loops: u64) {
     let realtime = args.iter().any(|a| a == "--realtime");
     let patch_file = args.iter().skip(1).find(|a| a.ends_with(".json"));
     let blocks: usize = args
@@ -36,8 +44,13 @@ fn main() {
         backend.start().expect("failed to start audio backend");
 
         // Keep main thread alive
+        let mut loops = 0;
         loop {
             thread::sleep(Duration::from_millis(100));
+            loops += 1;
+            if loops >= max_loops {
+                break;
+            }
         }
     } else {
         let mut backend = OfflineBackend::new(&mut engine, blocks);
