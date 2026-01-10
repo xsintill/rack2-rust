@@ -153,10 +153,95 @@ fn test_lfo_reset() {
 }
 
 #[test]
-fn test_lfo_quantization() {
-    let lfo = LFO::new();
-    // Param 0 is Frequency
-    assert_eq!(lfo.param_quantize_step(0), Some(0.1));
-    // Param 1 is out of range (LFO has 1 param)
+fn test_lfo_coverage_completion() {
+    // 1. Default implementation
+    let mut lfo = LFO::default();
+    assert_eq!(lfo.name(), "LFO");
+
+    // 2. Invalid Params/Ports coverage
+    // set_param invalid index (branch coverage for if param == 0)
+    lfo.set_param(1, 10.0); // Should do nothing
+                            // get_param invalid index
+    assert_eq!(lfo.get_param(1), 0.0);
+    // param_name invalid index
+    assert_eq!(lfo.param_name(1), "1");
+    // input_name invalid index
+    assert_eq!(lfo.input_name(2), "Input 3");
+    // output_name invalid index
+    assert_eq!(lfo.output_name(4), "Output 5");
+    // output_name specific indices
+    assert_eq!(lfo.output_name(1), "Triangle ▴");
+    assert_eq!(lfo.output_name(2), "Saw ⊿");
+
+    // param_range invalid index
+    assert_eq!(lfo.param_range(1), 0.0..=1.0);
+    // param_quantize_step invalid index
     assert_eq!(lfo.param_quantize_step(1), None);
+    // param_quantize_step valid index
+    assert_eq!(lfo.param_quantize_step(0), Some(0.1));
+
+    // 3. Full Waveform & Phase Wrapping Coverage
+    // We need to ensure phase goes through [0, 0.25), [0.25, 0.75), [0.75, 1.0) and wraps.
+    // Existing test_lfo_process only goes up to ~0.29 phase.
+    // Let's use a high frequency to cycle multiple times in one block.
+    // Sample rate = 100.0, Freq = 10.0 => Period = 10 samples.
+    // Block size = 30 => 3 full cycles.
+    let sample_rate = 100.0;
+    let block_size = 30;
+    lfo.set_param(0, 10.0); // 10 Hz
+    lfo.process_block(block_size, sample_rate);
+
+    // Verify we have samples in all triangle regions
+    let tri_out = lfo.get_output_buffer(1).unwrap();
+
+    // We can't see phase directly, but we can infer from output values?
+    // Tri:
+    // 0.00-0.25 -> 0 to 5
+    // 0.25-0.75 -> 5 to -5
+    // 0.75-1.00 -> -5 to 0
+    //
+    // Just running the code is enough for coverage, but let's assert we generated valid signals
+    // to ensure the logic actually ran.
+    let mut max_val = -10.0;
+    let mut min_val = 10.0;
+    for &x in tri_out.iter() {
+        if x > max_val {
+            max_val = x;
+        }
+        if x < min_val {
+            min_val = x;
+        }
+    }
+    assert!(max_val > 4.0, "Triangle should reach near 5.0");
+    assert!(min_val < -4.0, "Triangle should reach near -5.0");
+
+    // 4. FM Input Coverage
+    // Default FM input is 0. We need non-zero to cover 2.0_f32.powf(fm) where fm != 0.
+    // Reset LFO for clean slate
+    let mut lfo_fm = LFO::new();
+    let block_size_fm = 1;
+    let sample_rate_fm = 100.0;
+    lfo_fm.set_param(0, 1.0); // Base 1 Hz
+
+    // Set FM input to 1.0 (1 octave up => 2 Hz)
+    // We need to access the input buffer.
+    // process_block resizes buffers first.
+    // So we call process_block once to init buffers, then write to FM, then process again.
+    lfo_fm.process_block(block_size_fm, sample_rate_fm);
+
+    {
+        let fm_in = lfo_fm.get_input_buffer(0).unwrap();
+        fm_in[0] = 1.0;
+    }
+
+    // Process 1 sample.
+    // Base freq = 1.0. FM = 1.0. Effective freq = 1.0 * 2^1 = 2.0 Hz.
+    // dt = 0.01s.
+    // dPhase = 2.0 * 0.01 = 0.02.
+    // Initial phase (after first process_block) would be 1.0 * 0.01 = 0.01.
+    // New phase should be 0.01 + 0.02 = 0.03.
+    // Let's just check that it runs without error and produces output.
+    lfo_fm.process_block(block_size_fm, sample_rate_fm);
+    let sine_out = lfo_fm.get_output_buffer(0).unwrap();
+    assert!(sine_out[0] > 0.0);
 }
