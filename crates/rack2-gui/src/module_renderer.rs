@@ -7,6 +7,10 @@ use egui::{Color32, Stroke};
 
 use rack2_core::graph::Cable;
 
+#[cfg(test)]
+#[path = "module_renderer.test.rs"]
+mod tests;
+
 pub fn draw_module(
     ui: &mut egui::Ui,
     i: usize,
