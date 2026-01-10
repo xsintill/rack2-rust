@@ -36,3 +36,7 @@ impl Default for AppSettings {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "settings.test.rs"]
+mod tests;
