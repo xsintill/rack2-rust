@@ -91,3 +91,78 @@ fn test_adsr_process() {
     let val = adsr.get_output_buffer(0).unwrap()[0];
     assert!((val - 0.0).abs() < 0.01, "Expected 0.0, got {}", val);
 }
+
+#[test]
+fn test_adsr_coverage_completion() {
+    let mut adsr = ADSR::new();
+
+    // 1. Invalid Input Port
+    assert!(adsr.get_input_buffer(1).is_none());
+    assert!(adsr.get_input_buffer(99).is_none());
+
+    // 2. Invalid Output Port
+    assert!(adsr.get_output_buffer(1).is_none());
+    assert!(adsr.get_output_buffer(99).is_none());
+
+    // 3. Invalid Param Access
+    adsr.set_param(99, 1.0); // Should be ignored
+    assert_eq!(adsr.get_param(99), 0.0); // Should return default 0.0
+
+    // 4. Invalid Param Name
+    assert_eq!(adsr.param_name(99), "99");
+
+    // 5. Param Range
+    assert_eq!(adsr.param_range(0), 0.0..=2.0);
+    assert_eq!(adsr.param_range(99), 0.0..=2.0);
+
+    // 6. Buffer Resizing Logic
+    // process_block resizes if gate_input.len() != block_size
+    adsr.process_block(128, 44100.0);
+    assert_eq!(adsr.get_input_buffer(0).unwrap().len(), 128);
+    assert_eq!(adsr.get_output_buffer(0).unwrap().len(), 128);
+
+    // 7. Zero Params (Attack/Decay/Release = 0.0)
+    // This covers the else branches in rate calculation
+    let mut adsr_zero = ADSR::new();
+    adsr_zero.set_param(0, 0.0); // Attack
+    adsr_zero.set_param(1, 0.0); // Decay
+    adsr_zero.set_param(3, 0.0); // Release
+    adsr_zero.set_param(2, 0.5); // Sustain
+
+    // Trigger
+    {
+        let input = adsr_zero.get_input_buffer(0).unwrap();
+        input[0] = 10.0;
+    }
+    // Process one sample. With rate = sample_rate, it should jump immediately
+    adsr_zero.process_block(1, 1000.0);
+    // Should be at max value (Attack done instantly)
+    // If rate = sample_rate, value += sample_rate * (1/sample_rate) = 1.0.
+    // So after 1 sample, value = 1.0. State -> Decay.
+    // In same block? No, state update happens after value update check.
+    // Actually:
+    // Attack: value += 1.0. value >= 1.0. value=1.0. State=Decay.
+    // Next sample: Decay.
+    let val = adsr_zero.get_output_buffer(0).unwrap()[0];
+    assert_eq!(val, 10.0); // 1.0 * 10.0
+
+    // Next sample: Decay phase
+    // Rate = sample_rate. value -= 1.0.
+    // value = 0.0. But checked against sustain (0.5).
+    // if value <= sustain -> value = sustain.
+    adsr_zero.process_block(1, 1000.0);
+    let val = adsr_zero.get_output_buffer(0).unwrap()[0];
+    assert_eq!(val, 5.0); // Sustain level
+
+    // Release
+    {
+        let input = adsr_zero.get_input_buffer(0).unwrap();
+        input[0] = 0.0;
+    }
+    // Next sample: Release phase (since gate low)
+    // Rate = sample_rate. value -= 1.0.
+    // value <= 0.0 -> value = 0.0. State=Idle.
+    adsr_zero.process_block(1, 1000.0);
+    let val = adsr_zero.get_output_buffer(0).unwrap()[0];
+    assert_eq!(val, 0.0);
+}
