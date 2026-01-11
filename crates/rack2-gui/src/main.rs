@@ -6,14 +6,28 @@ mod settings;
 mod types;
 mod undo;
 
+#[cfg(test)]
+#[path = "main.test.rs"]
+mod tests;
+
 fn main() -> eframe::Result<()> {
-    let native_options = eframe::NativeOptions {
+    let native_options = options();
+    run(native_options)
+}
+
+fn options() -> eframe::NativeOptions {
+    eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1280.0, 800.0]),
         ..Default::default()
-    };
-    eframe::run_native(
-        "Rack 2 Rust",
-        native_options,
-        Box::new(|cc| Box::new(app::RackApp::new(cc))),
-    )
+    }
+}
+
+#[cfg(not(test))]
+fn run(options: eframe::NativeOptions) -> eframe::Result<()> {
+    eframe::run_native("Rack 2 Rust", options, Box::new(|cc| Box::new(app::RackApp::new(cc))))
+}
+
+#[cfg(test)]
+fn run(_options: eframe::NativeOptions) -> eframe::Result<()> {
+    Ok(())
 }
