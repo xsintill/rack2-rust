@@ -52,28 +52,48 @@ pub struct RackApp {
     pub frame_rate_limit: f32,
     pub ui_theme: String,
     pub show_tooltips: bool,
+    pub user_dir_override: Option<PathBuf>,
 }
 
 impl RackApp {
-    pub fn get_user_dir() -> Option<PathBuf> {
+    pub fn get_default_user_dir() -> Option<PathBuf> {
         UserDirs::new()
             .map(|dirs| dirs.document_dir().unwrap_or(dirs.home_dir()).join("rack2-rust"))
     }
 
-    pub fn get_template_path() -> Option<PathBuf> {
-        Self::get_user_dir().map(|dir| dir.join("template.rack"))
+    pub fn get_user_dir(&self) -> Option<PathBuf> {
+        if let Some(ref dir) = self.user_dir_override {
+            return Some(dir.clone());
+        }
+        Self::get_default_user_dir()
     }
 
-    pub fn get_autosave_path() -> Option<PathBuf> {
-        Self::get_user_dir().map(|dir| dir.join("autosave.rack"))
+    pub fn get_default_template_path() -> Option<PathBuf> {
+        Self::get_default_user_dir().map(|dir| dir.join("template.rack"))
     }
 
-    fn get_settings_path() -> Option<PathBuf> {
-        Self::get_user_dir().map(|dir| dir.join("settings.json"))
+    pub fn get_template_path(&self) -> Option<PathBuf> {
+        self.get_user_dir().map(|dir| dir.join("template.rack"))
+    }
+
+    pub fn get_default_autosave_path() -> Option<PathBuf> {
+        Self::get_default_user_dir().map(|dir| dir.join("autosave.rack"))
+    }
+
+    pub fn get_autosave_path(&self) -> Option<PathBuf> {
+        self.get_user_dir().map(|dir| dir.join("autosave.rack"))
+    }
+
+    fn get_default_settings_path() -> Option<PathBuf> {
+        Self::get_default_user_dir().map(|dir| dir.join("settings.json"))
+    }
+
+    fn get_settings_path(&self) -> Option<PathBuf> {
+        self.get_user_dir().map(|dir| dir.join("settings.json"))
     }
 
     pub fn save_settings(&self) {
-        if let Some(path) = Self::get_settings_path() {
+        if let Some(path) = self.get_settings_path() {
             if let Some(parent) = path.parent() {
                 if let Err(e) = fs::create_dir_all(parent) {
                     eprintln!("Failed to create settings directory: {}", e);
@@ -102,7 +122,7 @@ impl RackApp {
     }
 
     fn load_settings() -> AppSettings {
-        if let Some(path) = Self::get_settings_path() {
+        if let Some(path) = Self::get_default_settings_path() {
             match fs::read_to_string(&path) {
                 Ok(content) => match serde_json::from_str(&content) {
                     Ok(settings) => {
@@ -219,7 +239,7 @@ impl RackApp {
     }
 
     pub fn save_autosave(&self) {
-        if let Some(path) = Self::get_autosave_path() {
+        if let Some(path) = self.get_autosave_path() {
             let engine = self.engine.lock().unwrap();
             let patch = engine.to_patch();
             if let Ok(json) = serde_json::to_string_pretty(&patch) {
@@ -285,7 +305,7 @@ impl RackApp {
         let mut loaded = false;
         let mut is_dirty = false;
 
-        if let Some(autosave_path) = Self::get_autosave_path() {
+        if let Some(autosave_path) = Self::get_default_autosave_path() {
             if autosave_path.exists() {
                 if let Ok(content) = fs::read_to_string(&autosave_path) {
                     if rack2_loader::load_from_json(&content, &mut engine).is_ok() {
@@ -339,7 +359,7 @@ impl RackApp {
 
         // Fallback: If no autosave (first run or deleted), try template
         if !loaded {
-            if let Some(template_path) = Self::get_template_path() {
+            if let Some(template_path) = Self::get_default_template_path() {
                 if template_path.exists() {
                     if let Ok(content) = fs::read_to_string(&template_path) {
                         if let Err(e) = rack2_loader::load_from_json(&content, &mut engine) {
@@ -441,6 +461,7 @@ impl RackApp {
             frame_rate_limit,
             ui_theme,
             show_tooltips,
+            user_dir_override: None,
         }
     }
 

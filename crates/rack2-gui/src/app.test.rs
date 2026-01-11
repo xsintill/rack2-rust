@@ -43,6 +43,7 @@ fn create_test_app() -> RackApp {
         frame_rate_limit: 60.0,
         ui_theme: "dark".to_string(),
         show_tooltips: true,
+        user_dir_override: None,
     }
 }
 

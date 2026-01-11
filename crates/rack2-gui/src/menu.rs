@@ -2,6 +2,10 @@ use crate::app::RackApp;
 use eframe::egui::{self, Button, Color32, Key, KeyboardShortcut, Modifiers, RichText};
 use rack2_core::patch::Patch;
 
+#[cfg(test)]
+#[path = "menu.test.rs"]
+mod tests;
+
 pub fn show_menu_bar(ctx: &egui::Context, app: &mut RackApp, monitor_refresh_rate: Option<f32>) {
     let refresh_rate = monitor_refresh_rate.unwrap_or(60.0);
     let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
@@ -85,11 +89,12 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
                 app.status_msg = "New patch".to_string();
 
                 // Try to load template
-                if let Some(template_path) = RackApp::get_template_path() {
+                if let Some(template_path) = app.get_template_path() {
                     if template_path.exists() {
                         if let Ok(content) = std::fs::read_to_string(&template_path) {
-                            if rack2_loader::load_from_json(&content, &mut engine).is_ok() {
-                                app.status_msg = "New patch (from template)".to_string();
+                            match rack2_loader::load_from_json(&content, &mut engine) {
+                                Ok(_) => app.status_msg = "New patch (from template)".to_string(),
+                                Err(e) => app.status_msg = format!("Template error: {}", e),
                             }
                         }
                     }
@@ -105,7 +110,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
                 .clicked()
             {
                 ui.close_menu();
-                let user_dir = RackApp::get_user_dir();
+                let user_dir = app.get_user_dir();
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter("Rack 2 Patch", &["rack", "json"])
                     .set_directory(user_dir.unwrap_or(std::path::PathBuf::from(".")))
@@ -163,7 +168,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
 
                 if !saved && app.current_path.is_none() {
                     // Trigger Save As behavior
-                    let user_dir = RackApp::get_user_dir();
+                    let user_dir = app.get_user_dir();
                     if let Some(path) = rfd::FileDialog::new()
                         .add_filter("Rack 2 Patch", &["rack"])
                         .set_directory(user_dir.unwrap_or(std::path::PathBuf::from(".")))
@@ -192,7 +197,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
                 .clicked()
             {
                 ui.close_menu();
-                let user_dir = RackApp::get_user_dir();
+                let user_dir = app.get_user_dir();
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter("Rack 2 Patch", &["rack"])
                     .set_directory(user_dir.unwrap_or(std::path::PathBuf::from(".")))
@@ -214,7 +219,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
 
             if ui.add(Button::new("Save a copy").wrap(false)).clicked() {
                 ui.close_menu();
-                let user_dir = RackApp::get_user_dir();
+                let user_dir = app.get_user_dir();
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter("Rack 2 Patch", &["rack"])
                     .set_directory(user_dir.unwrap_or(std::path::PathBuf::from(".")))
@@ -254,7 +259,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
 
             if ui.add(Button::new("Overwrite template").wrap(false)).clicked() {
                 ui.close_menu();
-                if let Some(template_path) = RackApp::get_template_path() {
+                if let Some(template_path) = app.get_template_path() {
                     if let Some(parent) = template_path.parent() {
                         let _ = std::fs::create_dir_all(parent);
                     }
@@ -274,7 +279,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
 
             if ui.add(Button::new("Import Selection").wrap(false)).clicked() {
                 ui.close_menu();
-                let user_dir = RackApp::get_user_dir();
+                let user_dir = app.get_user_dir();
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter("Rack 2 Patch", &["rack", "json"])
                     .set_directory(user_dir.unwrap_or(std::path::PathBuf::from(".")))
@@ -295,7 +300,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
                 // Reuse copy logic to get the selection JSON
                 if let Some(selection_json) = app.copy_selection() {
                     println!("Selection JSON generated, opening dialog...");
-                    let user_dir = RackApp::get_user_dir();
+                    let user_dir = app.get_user_dir();
                     let dialog = rfd::FileDialog::new()
                         .add_filter("Rack 2 Patch", &["rack", "json"])
                         .set_file_name("untitled.rack")
@@ -1041,7 +1046,7 @@ Saves the current session state (autosave) and closes the application. Your sess
                 .clicked()
             {
                 ui.close_menu();
-                if let Some(user_dir) = RackApp::get_user_dir() {
+                if let Some(user_dir) = app.get_user_dir() {
                     if let Err(e) = open::that(user_dir) {
                         eprintln!("Failed to open user folder: {}", e);
                     }

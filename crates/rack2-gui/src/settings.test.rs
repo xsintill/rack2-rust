@@ -27,7 +27,7 @@ fn test_serde_defaults() {
     // The previous test already covers the execution of those functions.
 
     // To be thorough about the struct derivation:
-    let json = r#"{}"#;
+    let _json = r#"{}"#;
     // We need serde_json dependency in dev-dependencies to test this fully,
     // but the project might not have it in this crate.
     // Let's check if we can verify the behavior.
