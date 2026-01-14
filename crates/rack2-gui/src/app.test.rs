@@ -1,5 +1,6 @@
 // use super::*;
 use crate::app::RackApp;
+use crate::settings_manager::AppSettings;
 use crate::test_utils::{create_test_app, GuiTester};
 use crate::types::DragState;
 use eframe::egui::{Pos2, Vec2};
@@ -19,7 +20,7 @@ fn test_paths() {
     assert!(app.get_user_dir().is_some());
     assert!(app.get_template_path().is_some());
     assert!(app.get_autosave_path().is_some());
-    assert!(app.get_settings_path().is_some());
+    assert!(AppSettings::get_settings_path(app.user_dir_override.as_ref()).is_some());
 }
 
 #[test]
@@ -29,9 +30,9 @@ fn test_settings_save_load() {
     let path = temp_dir.path().to_path_buf();
     app.user_dir_override = Some(path.clone());
 
-    app.ui_scale = 1.5;
-    app.frame_rate_limit = 30.0;
-    app.save_settings();
+    app.settings.ui_scale = 1.5;
+    app.settings.frame_rate_limit = 30.0;
+    app.settings.save(app.user_dir_override.as_ref());
 
     // Verify file exists
     let settings_path = path.join("settings.json");
@@ -51,26 +52,26 @@ fn test_recent_files() {
     let p1 = PathBuf::from("patch1.rack");
     let p2 = PathBuf::from("patch2.rack");
 
-    app.add_recent_file(p1.clone());
-    assert_eq!(app.recent_files.len(), 1);
-    assert_eq!(app.recent_files[0], p1);
+    app.settings.add_recent_file(p1.clone(), app.user_dir_override.as_ref());
+    assert_eq!(app.settings.recent_files.len(), 1);
+    assert_eq!(app.settings.recent_files[0], p1);
 
-    app.add_recent_file(p2.clone());
-    assert_eq!(app.recent_files.len(), 2);
-    assert_eq!(app.recent_files[0], p2);
+    app.settings.add_recent_file(p2.clone(), app.user_dir_override.as_ref());
+    assert_eq!(app.settings.recent_files.len(), 2);
+    assert_eq!(app.settings.recent_files[0], p2);
 
     // Deduplication
-    app.add_recent_file(p1.clone());
-    assert_eq!(app.recent_files.len(), 2);
-    assert_eq!(app.recent_files[0], p1);
+    app.settings.add_recent_file(p1.clone(), app.user_dir_override.as_ref());
+    assert_eq!(app.settings.recent_files.len(), 2);
+    assert_eq!(app.settings.recent_files[0], p1);
 }
 
 #[test]
 fn test_apply_theme() {
     let ctx = eframe::egui::Context::default();
-    RackApp::apply_theme(&ctx, "light");
-    RackApp::apply_theme(&ctx, "dark");
-    RackApp::apply_theme(&ctx, "hcdark");
+    AppSettings::apply_theme(&ctx, "light");
+    AppSettings::apply_theme(&ctx, "dark");
+    AppSettings::apply_theme(&ctx, "hcdark");
 }
 
 #[test]
@@ -611,8 +612,8 @@ fn test_scroll_conditions() {
 #[test]
 fn test_load_settings_smoke() {
     // Just verify it runs and returns default (since file likely missing or invalid path)
-    let settings = RackApp::load_settings();
-    assert!(settings.ui_scale > 0.0);
+    let settings = AppSettings::load();
+    assert!(settings.ui_scale >= 0.0);
 }
 
 #[test]

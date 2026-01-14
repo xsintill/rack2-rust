@@ -1,7 +1,7 @@
 use crate::constants::{HP_WIDTH, ROW_HEIGHT};
 use crate::menu::show_menu_bar;
 use crate::module_renderer::draw_module;
-use crate::settings::AppSettings;
+use crate::settings_manager::AppSettings;
 use crate::types::{CableAction, DragState, ModuleDragState, RenderContext};
 use crate::undo::UndoManager;
 use directories::UserDirs;
@@ -37,7 +37,7 @@ pub struct RackApp {
     pub selected_cable: Option<usize>,
     pub port_interaction_active: bool,
     pub cable_hovered: bool,
-    pub recent_files: Vec<PathBuf>,
+    pub settings: AppSettings,
     pub help_open: bool,
     pub help_title: String,
     pub help_text: String,
@@ -48,29 +48,17 @@ pub struct RackApp {
     pub selection_drag_start: Option<Pos2>,
     pub grid_start_pos: Option<Pos2>,
     pub pending_zoom_to_fit: bool,
-    pub ui_scale: f32,
-    pub frame_rate_limit: f32,
-    pub ui_theme: String,
-    pub show_tooltips: bool,
     pub user_dir_override: Option<PathBuf>,
     pub last_autosave: f64,
 }
 
 impl RackApp {
-    pub fn get_default_user_dir() -> Option<PathBuf> {
-        UserDirs::new()
-            .map(|dirs| dirs.document_dir().unwrap_or(dirs.home_dir()).join("rack2-rust"))
-    }
-
     pub fn get_user_dir(&self) -> Option<PathBuf> {
-        if let Some(ref dir) = self.user_dir_override {
-            return Some(dir.clone());
-        }
-        Self::get_default_user_dir()
+        AppSettings::get_user_dir(self.user_dir_override.as_ref())
     }
 
     pub fn get_default_template_path() -> Option<PathBuf> {
-        Self::get_default_user_dir().map(|dir| dir.join("template.rack"))
+        AppSettings::get_default_user_dir().map(|dir| dir.join("template.rack"))
     }
 
     pub fn get_template_path(&self) -> Option<PathBuf> {
@@ -78,94 +66,11 @@ impl RackApp {
     }
 
     pub fn get_default_autosave_path() -> Option<PathBuf> {
-        Self::get_default_user_dir().map(|dir| dir.join("autosave.rack"))
+        AppSettings::get_default_user_dir().map(|dir| dir.join("autosave.rack"))
     }
 
     pub fn get_autosave_path(&self) -> Option<PathBuf> {
         self.get_user_dir().map(|dir| dir.join("autosave.rack"))
-    }
-
-    #[allow(dead_code)]
-    fn get_default_settings_path() -> Option<PathBuf> {
-        Self::get_default_user_dir().map(|dir| dir.join("settings.json"))
-    }
-
-    fn get_settings_path(&self) -> Option<PathBuf> {
-        self.get_user_dir().map(|dir| dir.join("settings.json"))
-    }
-
-    pub fn save_settings(&self) {
-        if let Some(path) = self.get_settings_path() {
-            if let Some(parent) = path.parent() {
-                if let Err(e) = fs::create_dir_all(parent) {
-                    eprintln!("Failed to create settings directory: {}", e);
-                    return;
-                }
-            }
-
-            let settings = AppSettings {
-                recent_files: self.recent_files.clone(),
-                ui_scale: self.ui_scale,
-                frame_rate_limit: self.frame_rate_limit,
-                ui_theme: self.ui_theme.clone(),
-                show_tooltips: self.show_tooltips,
-            };
-            match serde_json::to_string_pretty(&settings) {
-                Ok(json) => {
-                    if let Err(e) = fs::write(&path, json) {
-                        eprintln!("Failed to write settings to {:?}: {}", path, e);
-                    } else {
-                        println!("Settings saved to {:?}", path);
-                    }
-                }
-                Err(e) => eprintln!("Failed to serialize settings: {}", e),
-            }
-        }
-    }
-
-    pub(crate) fn load_settings() -> AppSettings {
-        if let Some(path) = Self::get_default_settings_path() {
-            match fs::read_to_string(&path) {
-                Ok(content) => match serde_json::from_str(&content) {
-                    Ok(settings) => {
-                        println!("Settings loaded from {:?}", path);
-                        return settings;
-                    }
-                    Err(e) => eprintln!("Failed to parse settings from {:?}: {}", path, e),
-                },
-                Err(e) => eprintln!("Failed to read settings from {:?}: {}", path, e),
-            }
-        }
-        AppSettings::default()
-    }
-
-    pub fn add_recent_file(&mut self, path: PathBuf) {
-        // Deduplicate: Remove if exists
-        self.recent_files.retain(|p| p != &path);
-        // Insert at top
-        self.recent_files.insert(0, path);
-        // Limit to 10
-        if self.recent_files.len() > 10 {
-            self.recent_files.truncate(10);
-        }
-        self.save_settings();
-    }
-
-    pub fn apply_theme(ctx: &egui::Context, theme: &str) {
-        let visuals = match theme {
-            "light" => egui::Visuals::light(),
-            "hcdark" => {
-                let mut v = egui::Visuals::dark();
-                v.widgets.noninteractive.bg_fill = Color32::BLACK;
-                v.widgets.inactive.bg_fill = Color32::from_gray(20);
-                v.widgets.hovered.bg_fill = Color32::from_gray(40);
-                v.widgets.active.bg_fill = Color32::from_gray(60);
-                v.selection.bg_fill = Color32::from_rgb(0, 100, 255);
-                v
-            }
-            _ => egui::Visuals::dark(),
-        };
-        ctx.set_visuals(visuals);
     }
 
     pub fn load_patch(&mut self, path: PathBuf) {
@@ -180,7 +85,7 @@ impl RackApp {
                 self.current_path = Some(path.clone());
                 self.is_dirty = false;
                 self.status_msg = "Loaded patch".to_string();
-                self.add_recent_file(path);
+                self.settings.add_recent_file(path, self.user_dir_override.as_ref());
             } else {
                 self.status_msg = "Failed to parse patch".to_string();
             }
@@ -285,21 +190,16 @@ impl RackApp {
         let patch = Patch::default();
         let mut engine = Engine::new(graph, patch);
 
-        // Load settings to get recent files
-        let settings = Self::load_settings();
-        let recent_files = settings.recent_files;
-        let ui_scale = settings.ui_scale;
-        let frame_rate_limit = settings.frame_rate_limit;
-        let ui_theme = settings.ui_theme;
-        let show_tooltips = settings.show_tooltips;
+        // Load settings
+        let settings = AppSettings::load();
 
         // Apply UI scale
-        if ui_scale > 0.0 {
-            cc.egui_ctx.set_pixels_per_point(ui_scale);
+        if settings.ui_scale > 0.0 {
+            cc.egui_ctx.set_pixels_per_point(settings.ui_scale);
         }
 
         // Apply UI theme
-        Self::apply_theme(&cc.egui_ctx, &ui_theme);
+        AppSettings::apply_theme(&cc.egui_ctx, &settings.ui_theme);
 
         // Try to load autosave first
         let mut current_path = None;
@@ -331,7 +231,7 @@ impl RackApp {
                         // And we need to know what file we *were* working on.
                         // Let's look at recent_files[0].
 
-                        if let Some(last_file) = recent_files.first() {
+                        if let Some(last_file) = settings.recent_files.first() {
                             current_path = Some(last_file.clone());
                             // Check if autosave matches file on disk
                             if let Ok(file_content) = fs::read_to_string(last_file) {
@@ -449,7 +349,7 @@ impl RackApp {
             selected_cable: None,
             port_interaction_active: false,
             cable_hovered: false,
-            recent_files,
+            settings,
             help_open: false,
             help_title: String::new(),
             help_text: String::new(),
@@ -459,10 +359,6 @@ impl RackApp {
             selection_drag_start: None,
             grid_start_pos: None,
             pending_zoom_to_fit: false,
-            ui_scale,
-            frame_rate_limit,
-            ui_theme,
-            show_tooltips,
             user_dir_override: None,
             last_autosave: 0.0,
         }
@@ -1237,7 +1133,7 @@ impl RackApp {
                         is_dirty: &mut self.is_dirty,
                         visual_positions: &visual_positions,
                         undo_param_change: &mut undo_param_change,
-                        show_tooltips: self.show_tooltips,
+                        show_tooltips: self.settings.show_tooltips,
                     };
 
                     let mut any_module_hovered = false;

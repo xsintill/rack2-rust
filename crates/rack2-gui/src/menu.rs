@@ -1,4 +1,5 @@
 use crate::app::RackApp;
+use crate::settings_manager::AppSettings;
 use eframe::egui::{self, Button, Color32, Key, KeyboardShortcut, Modifiers, RichText};
 use rack2_core::patch::Patch;
 
@@ -123,11 +124,11 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             // Open Recent Submenu
             ui.menu_button("Open recent", |ui| {
                 ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
-                    if app.recent_files.is_empty() {
+                    if app.settings.recent_files.is_empty() {
                         ui.label(RichText::new("No recent files").color(Color32::RED));
                     } else {
                         let mut file_to_load = None;
-                        for file in &app.recent_files {
+                        for file in &app.settings.recent_files {
                             // Display without extension
                             let label =
                                 file.file_stem().and_then(|s| s.to_str()).unwrap_or("Unknown");
@@ -182,7 +183,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
                                 app.current_path = Some(path.clone());
                                 app.is_dirty = false;
                                 app.status_msg = "Saved".to_string();
-                                app.add_recent_file(path);
+                                app.settings.add_recent_file(path, app.user_dir_override.as_ref());
                             }
                         }
                     }
@@ -211,7 +212,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
                             app.current_path = Some(path.clone());
                             app.is_dirty = false;
                             app.status_msg = "Saved".to_string();
-                            app.add_recent_file(path);
+                            app.settings.add_recent_file(path, app.user_dir_override.as_ref());
                         }
                     }
                 }
@@ -586,7 +587,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             }
 
             // Frame rate
-            let current_limit = app.frame_rate_limit;
+            let current_limit = app.settings.frame_rate_limit;
 
             ui.menu_button(format!("Frame rate ({:.0} Hz)", current_limit), |ui| {
                 ui.label(format!("Monitor: {:.0} Hz", refresh_rate));
@@ -595,8 +596,8 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
                 for i in 1..=6 {
                     let rate = refresh_rate / i as f32;
                     let label = format!("{:.0} Hz", rate);
-                    if ui.radio_value(&mut app.frame_rate_limit, rate, label).clicked() {
-                        app.save_settings();
+                    if ui.radio_value(&mut app.settings.frame_rate_limit, rate, label).clicked() {
+                        app.settings.save(app.user_dir_override.as_ref());
                         ui.close_menu();
                     }
                 }
@@ -612,14 +613,14 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
                         format!("{:.0}%", scale * 100.0)
                     };
 
-                    if ui.radio_value(&mut app.ui_scale, scale, label).clicked() {
+                    if ui.radio_value(&mut app.settings.ui_scale, scale, label).clicked() {
                         if scale == 0.0 {
                             let native = ctx.native_pixels_per_point().unwrap_or(1.0);
                             ctx.set_pixels_per_point(native);
                         } else {
                             ctx.set_pixels_per_point(scale);
                         }
-                        app.save_settings();
+                        app.settings.save(app.user_dir_override.as_ref());
                         ui.close_menu();
                     }
                 }
@@ -694,38 +695,42 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             ui.label("Appearance");
 
             // UI theme
-            let current_theme = if app.ui_theme == "light" {
+            let current_theme = if app.settings.ui_theme == "light" {
                 "Light"
-            } else if app.ui_theme == "hcdark" {
+            } else if app.settings.ui_theme == "hcdark" {
                 "High Contrast"
             } else {
                 "Dark"
             };
 
             ui.menu_button(format!("UI theme: {}", current_theme), |ui| {
-                if ui.radio_value(&mut app.ui_theme, "dark".to_string(), "Dark").clicked() {
-                    app.save_settings();
-                    RackApp::apply_theme(ctx, "dark");
-                    ui.close_menu();
-                }
-                if ui.radio_value(&mut app.ui_theme, "light".to_string(), "Light").clicked() {
-                    app.save_settings();
-                    RackApp::apply_theme(ctx, "light");
+                if ui.radio_value(&mut app.settings.ui_theme, "dark".to_string(), "Dark").clicked()
+                {
+                    app.settings.save(app.user_dir_override.as_ref());
+                    AppSettings::apply_theme(ctx, "dark");
                     ui.close_menu();
                 }
                 if ui
-                    .radio_value(&mut app.ui_theme, "hcdark".to_string(), "High Contrast")
+                    .radio_value(&mut app.settings.ui_theme, "light".to_string(), "Light")
                     .clicked()
                 {
-                    app.save_settings();
-                    RackApp::apply_theme(ctx, "hcdark");
+                    app.settings.save(app.user_dir_override.as_ref());
+                    AppSettings::apply_theme(ctx, "light");
+                    ui.close_menu();
+                }
+                if ui
+                    .radio_value(&mut app.settings.ui_theme, "hcdark".to_string(), "High Contrast")
+                    .clicked()
+                {
+                    app.settings.save(app.user_dir_override.as_ref());
+                    AppSettings::apply_theme(ctx, "hcdark");
                     ui.close_menu();
                 }
             });
 
             // Show tooltips
-            if ui.checkbox(&mut app.show_tooltips, "Show tooltips").clicked() {
-                app.save_settings();
+            if ui.checkbox(&mut app.settings.show_tooltips, "Show tooltips").clicked() {
+                app.settings.save(app.user_dir_override.as_ref());
             }
 
             // Sliders (Visual placeholders using progress bars)

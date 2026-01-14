@@ -3,6 +3,7 @@ use eframe::egui::{self, Pos2, ViewportId, ViewportInfo};
 use rack2_core::patch::Patch;
 use std::boxed::Box;
 
+use crate::settings_manager::AppSettings;
 use crate::test_utils::{create_test_app, GuiTester};
 
 #[test]
@@ -250,16 +251,16 @@ fn test_view_menu_interactions() {
     let mut tester = GuiTester::new();
 
     // Test Show tooltips
-    app.show_tooltips = false;
+    app.settings.show_tooltips = false;
     assert!(tester.click(&mut app, "View"));
     assert!(tester.click(&mut app, "Show tooltips"));
-    assert!(app.show_tooltips);
+    assert!(app.settings.show_tooltips);
 
     // Test UI Theme High Contrast
     // Menu is still open because checkbox didn't close it
     assert!(tester.click(&mut app, "UI theme: Dark")); // Open submenu
     assert!(tester.click(&mut app, "High Contrast"));
-    assert_eq!(app.ui_theme, "hcdark");
+    assert_eq!(app.settings.ui_theme, "hcdark");
 
     // Test Zoom Slider (Drag)
     assert!(tester.click(&mut app, "View"));
@@ -410,11 +411,11 @@ fn test_view_menu_ui_scale() {
     assert!(tester.click(&mut app, "View"));
     assert!(tester.click(&mut app, "UI scale"));
     assert!(tester.click(&mut app, "150%"));
-    assert_eq!(app.ui_scale, 1.5);
+    assert_eq!(app.settings.ui_scale, 1.5);
     assert!(tester.click(&mut app, "View"));
     assert!(tester.click(&mut app, "UI scale"));
     assert!(tester.click(&mut app, "100%"));
-    assert_eq!(app.ui_scale, 1.0);
+    assert_eq!(app.settings.ui_scale, 1.0);
 }
 
 #[test]
@@ -496,7 +497,7 @@ fn test_view_menu_frame_rates() {
     assert!(tester.click(&mut app, "Frame rate"));
     assert!(tester.exists(&mut app, "60 Hz"));
     assert!(tester.click(&mut app, "30 Hz"));
-    assert_eq!(app.frame_rate_limit, 30.0);
+    assert_eq!(app.settings.frame_rate_limit, 30.0);
 }
 
 #[test]
@@ -506,11 +507,11 @@ fn test_view_menu_themes() {
     assert!(tester.click(&mut app, "View"));
     assert!(tester.click(&mut app, "UI theme: Dark"));
     assert!(tester.click(&mut app, "Light"));
-    assert_eq!(app.ui_theme, "light");
+    assert_eq!(app.settings.ui_theme, "light");
     assert!(tester.click(&mut app, "View"));
     assert!(tester.click(&mut app, "UI theme: Light"));
     assert!(tester.click(&mut app, "Dark"));
-    assert_eq!(app.ui_theme, "dark");
+    assert_eq!(app.settings.ui_theme, "dark");
 }
 
 #[test]
@@ -558,7 +559,7 @@ fn test_save_no_path_stub() {
 fn test_recent_files_empty() {
     let mut app = create_test_app();
     let mut tester = GuiTester::new();
-    app.recent_files.clear();
+    app.settings.recent_files.clear();
     assert!(tester.click(&mut app, "File"));
     assert!(tester.click(&mut app, "Open recent"));
     assert!(tester.exists(&mut app, "No recent files"));
@@ -614,7 +615,7 @@ fn test_recent_files_interaction() {
     // Create dummy file
     std::fs::write(&file_path, "{}").unwrap();
 
-    app.add_recent_file(file_path.clone());
+    app.settings.add_recent_file(file_path.clone(), app.user_dir_override.as_ref());
 
     assert!(tester.click(&mut app, "File"));
     assert!(tester.click(&mut app, "Open recent"));
