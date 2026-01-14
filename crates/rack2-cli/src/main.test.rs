@@ -2,11 +2,15 @@ use super::*;
 use std::env;
 use std::fs;
 use std::io::ErrorKind;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static TEST_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 fn with_temp_cwd<F: FnOnce()>(f: F) {
     let original_dir = env::current_dir().unwrap();
     let base = env::temp_dir();
-    let dir = base.join(format!("rack2_cli_test_{}", std::process::id()));
+    let counter = TEST_COUNTER.fetch_add(1, Ordering::SeqCst);
+    let dir = base.join(format!("rack2_cli_test_{}_{}", std::process::id(), counter));
     if let Err(e) = fs::create_dir_all(&dir) {
         if e.kind() == ErrorKind::AlreadyExists {
             let _ = fs::remove_file(&dir);

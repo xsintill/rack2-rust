@@ -579,6 +579,7 @@ fn test_edit_menu_selection_label() {
 }
 
 #[test]
+#[ignore] // Causes STATUS_HEAP_CORRUPTION in llvm-cov on Windows due to arboard concurrency
 fn test_clipboard_interactions() {
     let mut app = create_test_app();
     let mut tester = GuiTester::new();

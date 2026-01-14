@@ -49,6 +49,7 @@ pub fn create_test_app() -> RackApp {
         ui_theme: "Dark".to_string(),
         show_tooltips: true,
         user_dir_override: None,
+        last_autosave: 0.0,
     }
 }
 

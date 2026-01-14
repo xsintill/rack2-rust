@@ -53,6 +53,7 @@ pub struct RackApp {
     pub ui_theme: String,
     pub show_tooltips: bool,
     pub user_dir_override: Option<PathBuf>,
+    pub last_autosave: f64,
 }
 
 impl RackApp {
@@ -122,7 +123,7 @@ impl RackApp {
         }
     }
 
-    fn load_settings() -> AppSettings {
+    pub(crate) fn load_settings() -> AppSettings {
         if let Some(path) = Self::get_default_settings_path() {
             match fs::read_to_string(&path) {
                 Ok(content) => match serde_json::from_str(&content) {
@@ -463,6 +464,7 @@ impl RackApp {
             ui_theme,
             show_tooltips,
             user_dir_override: None,
+            last_autosave: 0.0,
         }
     }
 
@@ -1035,12 +1037,9 @@ impl RackApp {
         // But better: use ctx.input().time to check periodic save.
 
         let now = ctx.input(|i| i.time);
-        static mut LAST_AUTOSAVE: f64 = 0.0;
-        unsafe {
-            if now - LAST_AUTOSAVE > 15.0 {
-                self.save_autosave();
-                LAST_AUTOSAVE = now;
-            }
+        if now - self.last_autosave > 15.0 {
+            self.save_autosave();
+            self.last_autosave = now;
         }
 
         // Handle global shortcuts
