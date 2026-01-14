@@ -4,6 +4,7 @@ use crate::settings_manager::AppSettings;
 use crate::test_utils::{create_test_app, GuiTester};
 use crate::types::DragState;
 use eframe::egui::{Pos2, Vec2};
+use rand::Rng;
 use std::path::PathBuf;
 use tempfile::TempDir;
 
@@ -14,13 +15,18 @@ fn test_paths() {
     // We can't verify absolute paths easily across platforms, but we can verify they return Some
 
     // Override user dir
-    let temp_dir = TempDir::new().unwrap();
-    app.user_dir_override = Some(temp_dir.path().to_path_buf());
+    let random_id: u32 = rand::rng().random();
+    let temp_dir = std::env::temp_dir().join(format!("rack2_test_ov_{}", random_id));
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    app.project_manager.user_dir_override = Some(temp_dir.clone());
 
     assert!(app.get_user_dir().is_some());
-    assert!(app.get_template_path().is_some());
+    let template_path = app.get_template_path();
+    assert!(template_path.is_some());
     assert!(app.get_autosave_path().is_some());
-    assert!(AppSettings::get_settings_path(app.user_dir_override.as_ref()).is_some());
+    assert!(
+        AppSettings::get_settings_path(app.project_manager.user_dir_override.as_ref()).is_some()
+    );
 }
 
 #[test]
@@ -28,11 +34,11 @@ fn test_settings_save_load() {
     let mut app = create_test_app();
     let temp_dir = TempDir::new().unwrap();
     let path = temp_dir.path().to_path_buf();
-    app.user_dir_override = Some(path.clone());
+    app.project_manager.user_dir_override = Some(path.clone());
 
     app.settings.ui_scale = 1.5;
     app.settings.frame_rate_limit = 30.0;
-    app.settings.save(app.user_dir_override.as_ref());
+    app.settings.save(app.project_manager.user_dir_override.as_ref());
 
     // Verify file exists
     let settings_path = path.join("settings.json");
@@ -47,21 +53,21 @@ fn test_settings_save_load() {
 fn test_recent_files() {
     let mut app = create_test_app();
     let temp_dir = TempDir::new().unwrap();
-    app.user_dir_override = Some(temp_dir.path().to_path_buf());
+    app.project_manager.user_dir_override = Some(temp_dir.path().to_path_buf());
 
     let p1 = PathBuf::from("patch1.rack");
     let p2 = PathBuf::from("patch2.rack");
 
-    app.settings.add_recent_file(p1.clone(), app.user_dir_override.as_ref());
+    app.settings.add_recent_file(p1.clone(), app.project_manager.user_dir_override.as_ref());
     assert_eq!(app.settings.recent_files.len(), 1);
     assert_eq!(app.settings.recent_files[0], p1);
 
-    app.settings.add_recent_file(p2.clone(), app.user_dir_override.as_ref());
+    app.settings.add_recent_file(p2.clone(), app.project_manager.user_dir_override.as_ref());
     assert_eq!(app.settings.recent_files.len(), 2);
     assert_eq!(app.settings.recent_files[0], p2);
 
     // Deduplication
-    app.settings.add_recent_file(p1.clone(), app.user_dir_override.as_ref());
+    app.settings.add_recent_file(p1.clone(), app.project_manager.user_dir_override.as_ref());
     assert_eq!(app.settings.recent_files.len(), 2);
     assert_eq!(app.settings.recent_files[0], p1);
 }
@@ -108,7 +114,7 @@ fn test_save_autosave() {
     // But create_test_app returns RackApp.
     let mut app = app;
     let temp_dir = TempDir::new().unwrap();
-    app.user_dir_override = Some(temp_dir.path().to_path_buf());
+    app.project_manager.user_dir_override = Some(temp_dir.path().to_path_buf());
 
     app.save_autosave();
     let path = temp_dir.path().join("autosave.rack");
@@ -146,8 +152,8 @@ fn test_load_patch_success() {
 
     app.load_patch(path.clone());
     assert_eq!(app.status_msg, "Loaded patch");
-    assert_eq!(app.current_path, Some(path));
-    assert!(!app.is_dirty);
+    assert_eq!(app.project_manager.current_path, Some(path));
+    assert!(!app.project_manager.is_dirty);
 }
 
 #[test]
@@ -411,11 +417,11 @@ fn test_initialize_selection_dirty() {
         engine.modules_mut()[m].set_param(0, 0.5); // Change param
     }
     app.selected_modules.insert(0);
-    app.is_dirty = false;
+    app.project_manager.is_dirty = false;
 
     app.initialize_selection();
 
-    assert!(app.is_dirty);
+    assert!(app.project_manager.is_dirty);
     // Param should be default (assuming default is not 0.5)
 }
 

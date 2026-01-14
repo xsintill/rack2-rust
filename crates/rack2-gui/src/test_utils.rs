@@ -1,6 +1,7 @@
 #![cfg(test)]
 use crate::app::RackApp;
 use crate::menu::show_menu_bar;
+use crate::project_manager::ProjectManager;
 use crate::undo::UndoManager;
 use eframe::egui::{self, Pos2, Rect, Shape, Vec2, ViewportId, ViewportInfo};
 use eframe::epaint::ClippedShape;
@@ -18,8 +19,7 @@ pub fn create_test_app() -> RackApp {
         engine,
         _backend: None,
         status_msg: "Ready".to_string(),
-        current_path: None,
-        is_dirty: false,
+        project_manager: ProjectManager::default(),
         app_name: "Test App".to_string(),
         version: "0.0.0".to_string(),
         _midi_in: None,
@@ -50,8 +50,6 @@ pub fn create_test_app() -> RackApp {
         selection_drag_start: None,
         grid_start_pos: None,
         pending_zoom_to_fit: false,
-        user_dir_override: None,
-        last_autosave: 0.0,
     }
 }
 

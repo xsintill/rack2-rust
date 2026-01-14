@@ -85,8 +85,8 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             {
                 let mut engine = app.engine.lock().unwrap();
                 engine.clear();
-                app.current_path = None;
-                app.is_dirty = false;
+                app.project_manager.current_path = None;
+                app.project_manager.is_dirty = false;
                 app.status_msg = "New patch".to_string();
 
                 // Try to load template
@@ -155,19 +155,19 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             {
                 ui.close_menu();
                 let mut saved = false;
-                if let Some(path) = &app.current_path {
+                if let Some(path) = &app.project_manager.current_path {
                     let engine = app.engine.lock().unwrap();
                     let patch = engine.to_patch();
                     if let Ok(json) = serde_json::to_string_pretty(&patch) {
                         if std::fs::write(path, json).is_ok() {
-                            app.is_dirty = false;
+                            app.project_manager.is_dirty = false;
                             app.status_msg = "Saved".to_string();
                             saved = true;
                         }
                     }
                 }
 
-                if !saved && app.current_path.is_none() {
+                if !saved && app.project_manager.current_path.is_none() {
                     // Trigger Save As behavior
                     let user_dir = app.get_user_dir();
                     if let Some(path) = rfd::FileDialog::new()
@@ -180,10 +180,13 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
                         if let Ok(json) = serde_json::to_string_pretty(&patch) {
                             if std::fs::write(&path, json).is_ok() {
                                 drop(engine); // Unlock before mutating app
-                                app.current_path = Some(path.clone());
-                                app.is_dirty = false;
+                                app.project_manager.current_path = Some(path.clone());
+                                app.project_manager.is_dirty = false;
                                 app.status_msg = "Saved".to_string();
-                                app.settings.add_recent_file(path, app.user_dir_override.as_ref());
+                                app.settings.add_recent_file(
+                                    path,
+                                    app.project_manager.user_dir_override.as_ref(),
+                                );
                             }
                         }
                     }
@@ -209,10 +212,13 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
                     if let Ok(json) = serde_json::to_string_pretty(&patch) {
                         if std::fs::write(&path, json).is_ok() {
                             drop(engine); // Unlock before mutating app
-                            app.current_path = Some(path.clone());
-                            app.is_dirty = false;
+                            app.project_manager.current_path = Some(path.clone());
+                            app.project_manager.is_dirty = false;
                             app.status_msg = "Saved".to_string();
-                            app.settings.add_recent_file(path, app.user_dir_override.as_ref());
+                            app.settings.add_recent_file(
+                                path,
+                                app.project_manager.user_dir_override.as_ref(),
+                            );
                         }
                     }
                 }
@@ -248,7 +254,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
                 .clicked()
             {
                 ui.close_menu();
-                if let Some(path) = &app.current_path {
+                if let Some(path) = &app.project_manager.current_path {
                     app.load_patch(path.clone());
                     app.status_msg = "Reverted patch".to_string();
                 } else {
@@ -597,7 +603,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
                     let rate = refresh_rate / i as f32;
                     let label = format!("{:.0} Hz", rate);
                     if ui.radio_value(&mut app.settings.frame_rate_limit, rate, label).clicked() {
-                        app.settings.save(app.user_dir_override.as_ref());
+                        app.settings.save(app.project_manager.user_dir_override.as_ref());
                         ui.close_menu();
                     }
                 }
@@ -620,7 +626,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
                         } else {
                             ctx.set_pixels_per_point(scale);
                         }
-                        app.settings.save(app.user_dir_override.as_ref());
+                        app.settings.save(app.project_manager.user_dir_override.as_ref());
                         ui.close_menu();
                     }
                 }
@@ -706,7 +712,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             ui.menu_button(format!("UI theme: {}", current_theme), |ui| {
                 if ui.radio_value(&mut app.settings.ui_theme, "dark".to_string(), "Dark").clicked()
                 {
-                    app.settings.save(app.user_dir_override.as_ref());
+                    app.settings.save(app.project_manager.user_dir_override.as_ref());
                     AppSettings::apply_theme(ctx, "dark");
                     ui.close_menu();
                 }
@@ -714,7 +720,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
                     .radio_value(&mut app.settings.ui_theme, "light".to_string(), "Light")
                     .clicked()
                 {
-                    app.settings.save(app.user_dir_override.as_ref());
+                    app.settings.save(app.project_manager.user_dir_override.as_ref());
                     AppSettings::apply_theme(ctx, "light");
                     ui.close_menu();
                 }
@@ -722,7 +728,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
                     .radio_value(&mut app.settings.ui_theme, "hcdark".to_string(), "High Contrast")
                     .clicked()
                 {
-                    app.settings.save(app.user_dir_override.as_ref());
+                    app.settings.save(app.project_manager.user_dir_override.as_ref());
                     AppSettings::apply_theme(ctx, "hcdark");
                     ui.close_menu();
                 }
@@ -730,7 +736,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
 
             // Show tooltips
             if ui.checkbox(&mut app.settings.show_tooltips, "Show tooltips").clicked() {
-                app.settings.save(app.user_dir_override.as_ref());
+                app.settings.save(app.project_manager.user_dir_override.as_ref());
             }
 
             // Sliders (Visual placeholders using progress bars)

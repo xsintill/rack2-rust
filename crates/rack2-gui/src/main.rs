@@ -2,6 +2,7 @@ mod app;
 mod constants;
 mod menu;
 mod module_renderer;
+mod project_manager;
 mod settings_manager;
 mod types;
 mod undo;

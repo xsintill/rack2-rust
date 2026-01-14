@@ -168,7 +168,7 @@ fn test_new_clears_engine() {
     let random_id: u32 = rand::rng().random();
     let temp_dir = std::env::temp_dir().join(format!("rack2_test_clear_{}", random_id));
     std::fs::create_dir_all(&temp_dir).unwrap();
-    app.user_dir_override = Some(temp_dir.clone());
+    app.project_manager.user_dir_override = Some(temp_dir.clone());
 
     let template_path = app.get_template_path();
 
@@ -344,14 +344,14 @@ fn test_save_existing_file() {
 
     let temp_dir = std::env::temp_dir();
     let file_path = temp_dir.join("test_save_existing.rack");
-    app.current_path = Some(file_path.clone());
-    app.is_dirty = true;
+    app.project_manager.current_path = Some(file_path.clone());
+    app.project_manager.is_dirty = true;
     app.status_msg = "Unsaved".to_string();
 
     assert!(tester.click(&mut app, "File"));
     assert!(tester.click(&mut app, "Save"));
 
-    assert!(!app.is_dirty);
+    assert!(!app.project_manager.is_dirty);
     assert_eq!(app.status_msg, "Saved");
     assert!(file_path.exists());
     let _ = std::fs::remove_file(file_path);
@@ -426,7 +426,7 @@ fn test_quit_action() {
     // Mock user dir for autosave
     let temp_dir = std::env::temp_dir().join("rack2_test_quit");
     std::fs::create_dir_all(&temp_dir).unwrap();
-    app.user_dir_override = Some(temp_dir.clone());
+    app.project_manager.user_dir_override = Some(temp_dir.clone());
 
     // Run frame and click Quit
     let _output = tester.run_frame(&mut app, |ctx, app| {
@@ -550,7 +550,7 @@ fn test_open_stub() {
 fn test_save_no_path_stub() {
     let mut app = create_test_app();
     let mut tester = GuiTester::new();
-    app.current_path = None;
+    app.project_manager.current_path = None;
     assert!(tester.click(&mut app, "File"));
     assert!(tester.exists(&mut app, "Save"));
 }
@@ -615,7 +615,7 @@ fn test_recent_files_interaction() {
     // Create dummy file
     std::fs::write(&file_path, "{}").unwrap();
 
-    app.settings.add_recent_file(file_path.clone(), app.user_dir_override.as_ref());
+    app.settings.add_recent_file(file_path.clone(), app.project_manager.user_dir_override.as_ref());
 
     assert!(tester.click(&mut app, "File"));
     assert!(tester.click(&mut app, "Open recent"));
@@ -641,7 +641,7 @@ fn test_open_user_folder() {
     let mut tester = GuiTester::new();
 
     // Mock user dir
-    app.user_dir_override = Some(std::env::temp_dir());
+    app.project_manager.user_dir_override = Some(std::env::temp_dir());
 
     assert!(tester.click(&mut app, "Help"));
     assert!(tester.click(&mut app, "Open user folder"));
@@ -686,7 +686,7 @@ fn test_new_from_template() {
     let random_id: u32 = rand::rng().random();
     let temp_dir = std::env::temp_dir().join(format!("rack2_test_{}", random_id));
     std::fs::create_dir_all(&temp_dir).unwrap();
-    app.user_dir_override = Some(temp_dir.clone());
+    app.project_manager.user_dir_override = Some(temp_dir.clone());
 
     let template_path = app.get_template_path().expect("Should have template path");
 
@@ -717,7 +717,7 @@ fn test_new_from_template() {
 fn test_file_menu_revert() {
     let mut app = create_test_app();
     let mut tester = GuiTester::new();
-    app.current_path = None;
+    app.project_manager.current_path = None;
     assert!(tester.click(&mut app, "File"));
     assert!(tester.click(&mut app, "Revert"));
     assert!(app.status_msg.contains("Cannot revert"));
@@ -728,7 +728,7 @@ fn test_file_menu_revert() {
     let json = serde_json::to_string(&patch).unwrap();
     std::fs::write(&file_path, json).unwrap();
 
-    app.current_path = Some(file_path.clone());
+    app.project_manager.current_path = Some(file_path.clone());
     app.status_msg = "".to_string();
 
     assert!(tester.click(&mut app, "File"));
@@ -764,7 +764,7 @@ fn test_overwrite_template() {
     let random_id: u32 = rand::rng().random();
     let temp_dir = std::env::temp_dir().join(format!("rack2_test_ov_{}", random_id));
     std::fs::create_dir_all(&temp_dir).unwrap();
-    app.user_dir_override = Some(temp_dir.clone());
+    app.project_manager.user_dir_override = Some(temp_dir.clone());
 
     let template_path = app.get_template_path();
 

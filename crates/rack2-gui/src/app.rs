@@ -1,10 +1,10 @@
 use crate::constants::{HP_WIDTH, ROW_HEIGHT};
 use crate::menu::show_menu_bar;
 use crate::module_renderer::draw_module;
+use crate::project_manager::ProjectManager;
 use crate::settings_manager::AppSettings;
 use crate::types::{CableAction, DragState, ModuleDragState, RenderContext};
 use crate::undo::UndoManager;
-use directories::UserDirs;
 use eframe::egui::{self, Color32, Key, Pos2};
 use midir::{Ignore, MidiInput, MidiInputConnection};
 use rack2_audio::{realtime::CpalBackend, AudioBackend};
@@ -13,7 +13,6 @@ use rack2_dsp::midi::{MidiMessage, MIDI_BUS};
 use rack2_engine::Engine;
 use rand::Rng;
 use std::collections::HashMap;
-use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -21,8 +20,7 @@ pub struct RackApp {
     pub engine: Arc<Mutex<Engine>>,
     pub _backend: Option<CpalBackend>,
     pub status_msg: String,
-    pub current_path: Option<PathBuf>,
-    pub is_dirty: bool,
+    pub project_manager: ProjectManager,
     pub app_name: String,
     pub version: String,
     pub _midi_in: Option<MidiInputConnection<()>>,
@@ -48,111 +46,40 @@ pub struct RackApp {
     pub selection_drag_start: Option<Pos2>,
     pub grid_start_pos: Option<Pos2>,
     pub pending_zoom_to_fit: bool,
-    pub user_dir_override: Option<PathBuf>,
-    pub last_autosave: f64,
 }
 
 impl RackApp {
     pub fn get_user_dir(&self) -> Option<PathBuf> {
-        AppSettings::get_user_dir(self.user_dir_override.as_ref())
-    }
-
-    pub fn get_default_template_path() -> Option<PathBuf> {
-        AppSettings::get_default_user_dir().map(|dir| dir.join("template.rack"))
+        self.project_manager.get_user_dir()
     }
 
     pub fn get_template_path(&self) -> Option<PathBuf> {
-        self.get_user_dir().map(|dir| dir.join("template.rack"))
-    }
-
-    pub fn get_default_autosave_path() -> Option<PathBuf> {
-        AppSettings::get_default_user_dir().map(|dir| dir.join("autosave.rack"))
+        self.project_manager.get_template_path()
     }
 
     pub fn get_autosave_path(&self) -> Option<PathBuf> {
-        self.get_user_dir().map(|dir| dir.join("autosave.rack"))
+        self.project_manager.get_autosave_path()
     }
 
     pub fn load_patch(&mut self, path: PathBuf) {
         let mut engine = self.engine.lock().unwrap();
-        engine.clear();
-
-        if let Ok(content) = fs::read_to_string(&path) {
-            if rack2_loader::load_from_json(&content, &mut engine).is_ok() {
-                // Unlock engine before modifying self to avoid potential (though unlikely here) deadlocks if callbacks existed
-                drop(engine);
-
-                self.current_path = Some(path.clone());
-                self.is_dirty = false;
-                self.status_msg = "Loaded patch".to_string();
-                self.settings.add_recent_file(path, self.user_dir_override.as_ref());
-            } else {
-                self.status_msg = "Failed to parse patch".to_string();
-            }
-        } else {
-            self.status_msg = "Failed to read file".to_string();
+        match self.project_manager.load_patch(path, &mut *engine, &mut self.settings) {
+            Ok(msg) => self.status_msg = msg,
+            Err(msg) => self.status_msg = msg,
         }
     }
 
     pub fn import_selection(&mut self, path: PathBuf) {
-        let engine_arc = self.engine.clone();
-        let mut engine = engine_arc.lock().unwrap();
-
-        if let Ok(content) = fs::read_to_string(&path) {
-            // Find max row/hp currently in use to avoid overlap
-            // A simple strategy: Place imported modules below the current lowest module
-            // Or just at (0,0) and let user move them if empty, but we want to avoid overlap.
-            // Better: find the bottom-most row occupied, and start inserting 2 rows below that.
-
-            let mut max_row = 0;
-            for (r, _) in engine.module_positions.iter() {
-                if *r > max_row {
-                    max_row = *r;
-                }
-            }
-
-            // Add extra height from modules in that row
-            let mut max_height_in_last_row = 0;
-            for (r, _) in engine.module_positions.iter() {
-                if *r == max_row {
-                    // We need to look up module height, but currently we assume ~15 rows?
-                    // Actually modules don't expose height yet, they are standard Eurorack 3U (128.5mm)
-                    // In VCV/Rack2, height is usually fixed to ROW_HEIGHT (which is 380px or similar).
-                    // So we can just jump one row height down.
-                    // But our grid logic uses `row` index.
-                    // Let's assume row is an index (0, 1, 2...), not pixels.
-                    // If row is pixels, we need to know the height.
-                    // Let's look at how draw_module uses row.
-                    // It uses `module.row as f32 * ROW_HEIGHT`.
-                    // So row is indeed a row index (0, 1, 2).
-                    // Most modules are 1 row high.
-                    // So we just add 1 to max_row.
-                    max_height_in_last_row = 1;
-                }
-            }
-
-            let start_row =
-                if engine.modules().is_empty() { 0 } else { max_row + max_height_in_last_row + 1 }; // +1 for spacing
-
-            if rack2_loader::load_from_json_offset(&content, &mut engine, start_row, 0).is_ok() {
-                self.is_dirty = true;
-                self.status_msg = "Imported selection".to_string();
-            } else {
-                self.status_msg = "Failed to parse selection".to_string();
-            }
-        } else {
-            self.status_msg = "Failed to read selection file".to_string();
+        let mut engine = self.engine.lock().unwrap();
+        match self.project_manager.import_selection(path, &mut *engine) {
+            Ok(msg) => self.status_msg = msg,
+            Err(msg) => self.status_msg = msg,
         }
     }
 
     pub fn save_autosave(&self) {
-        if let Some(path) = self.get_autosave_path() {
-            let engine = self.engine.lock().unwrap();
-            let patch = engine.to_patch();
-            if let Ok(json) = serde_json::to_string_pretty(&patch) {
-                let _ = fs::write(path, json);
-            }
-        }
+        let engine = self.engine.lock().unwrap();
+        self.project_manager.save_autosave(&engine);
     }
 
     pub fn calculate_snapped_pos(
@@ -201,81 +128,8 @@ impl RackApp {
         // Apply UI theme
         AppSettings::apply_theme(&cc.egui_ctx, &settings.ui_theme);
 
-        // Try to load autosave first
-        let mut current_path = None;
-        let mut status_msg = "Running".to_string();
-        let mut loaded = false;
-        let mut is_dirty = false;
-
-        if let Some(autosave_path) = Self::get_default_autosave_path() {
-            if autosave_path.exists() {
-                if let Ok(content) = fs::read_to_string(&autosave_path) {
-                    if rack2_loader::load_from_json(&content, &mut engine).is_ok() {
-                        // We loaded autosave. Now we need to determine if it corresponds to a file
-                        // or if it was an unsaved "Untitled" patch.
-                        // VCV Rack logic: If we load autosave, we are "dirty" unless we can verify it matches the file on disk exactly.
-                        // But simpler: Just mark as dirty (unsaved state restored).
-                        // Wait, if we closed cleanly, maybe we aren't dirty?
-                        // User requirement: "'saves' it in an unsaved state and opens it as unsaved"
-                        // So we should set is_dirty = true.
-                        // But what is current_path?
-                        // If we want to restore the *previous session's file association*, we need to store that in settings or the autosave itself.
-                        // Currently our patch format doesn't store "original file path".
-                        // VCV Rack stores `patchPath` in `settings.json`.
-                        // Let's check if we have a file in recent_files (the last one used).
-                        // If we assume the autosave corresponds to the last opened file...
-                        // Let's check if the autosave content is identical to the last opened file.
-                        // If it is, then clean state. If different, dirty state.
-
-                        // For now, let's implement the "load autosave" part.
-                        // And we need to know what file we *were* working on.
-                        // Let's look at recent_files[0].
-
-                        if let Some(last_file) = settings.recent_files.first() {
-                            current_path = Some(last_file.clone());
-                            // Check if autosave matches file on disk
-                            if let Ok(file_content) = fs::read_to_string(last_file) {
-                                if content != file_content {
-                                    is_dirty = true;
-                                    status_msg = "Restored unsaved changes".to_string();
-                                } else {
-                                    is_dirty = false;
-                                    status_msg = "Restored session".to_string();
-                                }
-                            } else {
-                                // File might be gone, so treat as unsaved work
-                                is_dirty = true;
-                                status_msg = "Restored session (file missing)".to_string();
-                            }
-                        } else {
-                            // No recent file, so it was an Untitled patch
-                            current_path = None;
-                            is_dirty = true; // It's an unsaved Untitled patch
-                            status_msg = "Restored untitled session".to_string();
-                        }
-                        loaded = true;
-                    }
-                }
-            }
-        }
-
-        // Fallback: If no autosave (first run or deleted), try template
-        if !loaded {
-            if let Some(template_path) = Self::get_default_template_path() {
-                if template_path.exists() {
-                    if let Ok(content) = fs::read_to_string(&template_path) {
-                        if let Err(e) = rack2_loader::load_from_json(&content, &mut engine) {
-                            eprintln!("Failed to load template: {}", e);
-                            status_msg = format!("Failed to load template: {}", e);
-                        } else {
-                            status_msg = "Loaded template".to_string();
-                        }
-                    }
-                } else {
-                    status_msg = "New Patch".to_string();
-                }
-            }
-        }
+        let mut project_manager = ProjectManager::new();
+        let status_msg = project_manager.load_startup_state(&mut engine, &settings);
 
         let engine = Arc::new(Mutex::new(engine));
         let mut backend = CpalBackend::new(engine.clone());
@@ -333,8 +187,7 @@ impl RackApp {
             engine,
             _backend: Some(backend),
             status_msg,
-            current_path,
-            is_dirty,
+            project_manager,
             app_name: "Rack2 Rust".to_string(),
             version: "0.1.0".to_string(),
             _midi_in: midi_in_conn,
@@ -359,8 +212,6 @@ impl RackApp {
             selection_drag_start: None,
             grid_start_pos: None,
             pending_zoom_to_fit: false,
-            user_dir_override: None,
-            last_autosave: 0.0,
         }
     }
 
@@ -478,7 +329,7 @@ impl RackApp {
                     self.selected_modules.insert(i);
                 }
                 self.status_msg = "Pasted selection".to_string();
-                self.is_dirty = true;
+                self.project_manager.is_dirty = true;
             } else {
                 self.status_msg = "Failed to load pasted patch".to_string();
             }
@@ -546,7 +397,7 @@ impl RackApp {
                 engine.clear();
                 if rack2_loader::load_from_json(&prev_json, &mut engine).is_ok() {
                     self.status_msg = format!("Undo: {}", action);
-                    self.is_dirty = true;
+                    self.project_manager.is_dirty = true;
                 } else {
                     self.status_msg = "Undo failed to load state".to_string();
                 }
@@ -565,7 +416,7 @@ impl RackApp {
                 engine.clear();
                 if rack2_loader::load_from_json(&next_json, &mut engine).is_ok() {
                     self.status_msg = format!("Redo: {}", action);
-                    self.is_dirty = true;
+                    self.project_manager.is_dirty = true;
                 } else {
                     self.status_msg = "Redo failed to load state".to_string();
                 }
@@ -597,7 +448,7 @@ impl RackApp {
         }
 
         self.selected_modules.clear();
-        self.is_dirty = true;
+        self.project_manager.is_dirty = true;
         self.status_msg = "Deleted selection".to_string();
     }
 
@@ -634,7 +485,7 @@ impl RackApp {
         }
 
         if changed {
-            self.is_dirty = true;
+            self.project_manager.is_dirty = true;
             self.status_msg = "Initialized selection".to_string();
         }
     }
@@ -671,7 +522,7 @@ impl RackApp {
         }
 
         if changed {
-            self.is_dirty = true;
+            self.project_manager.is_dirty = true;
             self.status_msg = "Randomized selection".to_string();
         }
     }
@@ -690,7 +541,7 @@ impl RackApp {
         }
 
         engine.clear_cables();
-        self.is_dirty = true;
+        self.project_manager.is_dirty = true;
         self.status_msg = "Cleared cables".to_string();
     }
 
@@ -730,7 +581,7 @@ impl RackApp {
             engine.remove_cable(idx);
         }
 
-        self.is_dirty = true;
+        self.project_manager.is_dirty = true;
         self.status_msg = "Disconnected cables".to_string();
     }
 
@@ -758,7 +609,7 @@ impl RackApp {
 
         drop(engine);
         self.push_undo_state("bypass selection");
-        self.is_dirty = true;
+        self.project_manager.is_dirty = true;
         self.status_msg = if target_bypass {
             "Bypassed selection".to_string()
         } else {
@@ -933,9 +784,9 @@ impl RackApp {
         // But better: use ctx.input().time to check periodic save.
 
         let now = ctx.input(|i| i.time);
-        if now - self.last_autosave > 15.0 {
+        if now - self.project_manager.last_autosave > 15.0 {
             self.save_autosave();
-            self.last_autosave = now;
+            self.project_manager.last_autosave = now;
         }
 
         // Handle global shortcuts
@@ -946,13 +797,14 @@ impl RackApp {
 
         // Update Title
         let filename = self
+            .project_manager
             .current_path
             .as_ref()
             .and_then(|p| p.file_stem())
             .and_then(|s| s.to_str())
             .unwrap_or("Untitled");
 
-        let dirty_marker = if self.is_dirty { " *" } else { "" };
+        let dirty_marker = if self.project_manager.is_dirty { " *" } else { "" };
         let title = format!("{} {} - {}{}", self.app_name, self.version, filename, dirty_marker);
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
 
@@ -1130,7 +982,7 @@ impl RackApp {
                         drag_state: &mut self.drag_state,
                         drag_success: &mut self.drag_success,
                         selected_cable: &mut self.selected_cable,
-                        is_dirty: &mut self.is_dirty,
+                        is_dirty: &mut self.project_manager.is_dirty,
                         visual_positions: &visual_positions,
                         undo_param_change: &mut undo_param_change,
                         show_tooltips: self.settings.show_tooltips,
@@ -1208,7 +1060,7 @@ impl RackApp {
                             );
 
                             engine.set_module_position(drag.index, row, hp);
-                            self.is_dirty = true;
+                            self.project_manager.is_dirty = true;
                         }
                         self.module_drag = None;
                     }

@@ -22,7 +22,7 @@ fn test_recent_files_logic() {
     let mut settings = AppSettings::default();
     let path1 = PathBuf::from("test1.rack");
     let path2 = PathBuf::from("test2.rack");
-    let path3 = PathBuf::from("test3.rack");
+    let _path3 = PathBuf::from("test3.rack");
 
     // We pass None for user_dir_override, which will try to save to disk.
     // In unit tests, we might want to avoid writing to real user dirs.
