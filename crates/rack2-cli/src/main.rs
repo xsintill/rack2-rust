@@ -57,18 +57,21 @@ fn run(args: &[String], max_loops: u64) {
         backend.start().expect("offline render failed");
         println!("rack2-cli: offline rendered {} blocks", blocks);
 
-        let spec = hound::WavSpec {
-            channels: 1,
-            sample_rate: 44100,
-            bits_per_sample: 32,
-            sample_format: hound::SampleFormat::Float,
-        };
-        let mut writer =
-            hound::WavWriter::create("output.wav", spec).expect("failed to create wav file");
-        for sample in backend.captured_samples {
-            writer.write_sample(sample).unwrap();
+        #[cfg(not(test))]
+        {
+            let spec = hound::WavSpec {
+                channels: 1,
+                sample_rate: 44100,
+                bits_per_sample: 32,
+                sample_format: hound::SampleFormat::Float,
+            };
+            let mut writer =
+                hound::WavWriter::create("output.wav", spec).expect("failed to create wav file");
+            for sample in backend.captured_samples {
+                writer.write_sample(sample).unwrap();
+            }
+            writer.finalize().expect("failed to finalize wav file");
+            println!("rack2-cli: wrote output.wav");
         }
-        writer.finalize().expect("failed to finalize wav file");
-        println!("rack2-cli: wrote output.wav");
     }
 }

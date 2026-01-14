@@ -40,7 +40,7 @@ impl AudioDevice for RealDevice {
                 config,
                 move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
                     let mut engine = engine_clone.lock().unwrap();
-                    fill_audio_buffer(&mut *engine, data, channels);
+                    fill_audio_buffer(&mut engine, data, channels);
                 },
                 log_stream_error,
                 None,

@@ -1,0 +1,144 @@
+#![cfg(test)]
+use crate::app::RackApp;
+use crate::menu::show_menu_bar;
+use crate::undo::UndoManager;
+use eframe::egui::{self, Pos2, Rect, Shape, Vec2, ViewportId, ViewportInfo};
+use eframe::epaint::ClippedShape;
+use rack2_core::{graph::Graph, patch::Patch};
+use rack2_engine::Engine;
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+
+pub fn create_test_app() -> RackApp {
+    let graph = Graph::default();
+    let patch = Patch::default();
+    let engine = Arc::new(Mutex::new(Engine::new(graph, patch)));
+
+    RackApp {
+        engine,
+        _backend: None,
+        status_msg: "Ready".to_string(),
+        current_path: None,
+        is_dirty: false,
+        app_name: "Test App".to_string(),
+        version: "0.0.0".to_string(),
+        _midi_in: None,
+        midi_port_name: "None".to_string(),
+        drag_state: None,
+        module_drag: None,
+        zoom: 1.0,
+        error_message: None,
+        error_open: false,
+        drag_success: false,
+        hovered_port: None,
+        selected_cable: None,
+        port_interaction_active: false,
+        cable_hovered: false,
+        recent_files: vec![],
+        help_open: false,
+        help_title: "".to_string(),
+        help_text: "".to_string(),
+        undo_manager: UndoManager::default(),
+        selected_modules: HashSet::new(),
+        scroll_to_selection: false,
+        selection_drag_start: None,
+        grid_start_pos: None,
+        pending_zoom_to_fit: false,
+        ui_scale: 1.0,
+        frame_rate_limit: 60.0,
+        ui_theme: "Dark".to_string(),
+        show_tooltips: true,
+        user_dir_override: None,
+    }
+}
+
+pub struct GuiTester {
+    pub ctx: egui::Context,
+    pub last_mouse_pos: Pos2,
+    pub fullscreen: bool,
+}
+
+impl GuiTester {
+    pub fn new() -> Self {
+        Self { ctx: egui::Context::default(), last_mouse_pos: Pos2::default(), fullscreen: false }
+    }
+
+    pub fn run_frame<F>(&mut self, app: &mut RackApp, mut closure: F) -> egui::FullOutput
+    where
+        F: FnMut(&egui::Context, &mut RackApp),
+    {
+        let mut input = egui::RawInput::default();
+        input.focused = true;
+        input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1024.0, 768.0)));
+        input.events.push(egui::Event::PointerMoved(self.last_mouse_pos));
+
+        let mut viewport = ViewportInfo::default();
+        viewport.fullscreen = Some(self.fullscreen);
+        input.viewports.insert(ViewportId::ROOT, viewport);
+
+        self.ctx.run(input, |ctx| {
+            closure(ctx, app);
+        })
+    }
+
+    pub fn find_text_rect(&self, shapes: &[ClippedShape], text_to_find: &str) -> Option<Rect> {
+        for clipped in shapes {
+            if let Shape::Text(text_shape) = &clipped.shape {
+                if text_shape.galley.text() == text_to_find {
+                    return Some(text_shape.galley.rect.translate(text_shape.pos.to_vec2()));
+                }
+            }
+        }
+        for clipped in shapes {
+            if let Shape::Text(text_shape) = &clipped.shape {
+                if text_shape.galley.text().contains(text_to_find) {
+                    return Some(text_shape.galley.rect.translate(text_shape.pos.to_vec2()));
+                }
+            }
+        }
+        None
+    }
+
+    pub fn exists(&mut self, app: &mut RackApp, label: &str) -> bool {
+        let output = self.run_frame(app, |ctx, app| {
+            show_menu_bar(ctx, app, Some(60.0));
+        });
+        self.find_text_rect(&output.shapes, label).is_some()
+    }
+
+    pub fn click(&mut self, app: &mut RackApp, label: &str) -> bool {
+        let output = self.run_frame(app, |ctx, app| {
+            show_menu_bar(ctx, app, Some(60.0));
+        });
+
+        if let Some(rect) = self.find_text_rect(&output.shapes, label) {
+            let center = rect.center();
+            self.last_mouse_pos = center;
+
+            let mut input = egui::RawInput::default();
+            input.events.push(egui::Event::PointerMoved(center));
+            let mut viewport = ViewportInfo::default();
+            viewport.fullscreen = Some(self.fullscreen);
+            input.viewports.insert(ViewportId::ROOT, viewport);
+
+            input.events.push(egui::Event::PointerButton {
+                pos: center,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Default::default(),
+            });
+            input.events.push(egui::Event::PointerButton {
+                pos: center,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: Default::default(),
+            });
+
+            let _ = self.ctx.run(input, |ctx| {
+                show_menu_bar(ctx, app, Some(60.0));
+            });
+            return true;
+        }
+        false
+    }
+}

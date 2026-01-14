@@ -497,6 +497,7 @@ fn test_draw_module_params() {
 
     // Frame 2: Press (Start Drag)
     let mut input = RawInput::default();
+    input.modifiers = Modifiers::SHIFT; // Ensure global modifiers are set for ui.input()
     input.events.push(Event::PointerButton {
         pos: Pos2::new(50.0, 75.0),
         button: PointerButton::Primary,

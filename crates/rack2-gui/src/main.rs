@@ -7,6 +7,9 @@ mod types;
 mod undo;
 
 #[cfg(test)]
+mod test_utils;
+
+#[cfg(test)]
 #[path = "main.test.rs"]
 mod tests;
 

@@ -84,6 +84,7 @@ impl RackApp {
         self.get_user_dir().map(|dir| dir.join("autosave.rack"))
     }
 
+    #[allow(dead_code)]
     fn get_default_settings_path() -> Option<PathBuf> {
         Self::get_default_user_dir().map(|dir| dir.join("settings.json"))
     }
@@ -875,6 +876,12 @@ impl RackApp {
 
 impl eframe::App for RackApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.update_ui(ctx);
+    }
+}
+
+impl RackApp {
+    pub fn update_ui(&mut self, ctx: &egui::Context) {
         // Handle global shortcuts
         // Undo
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::Z)) {
@@ -1456,10 +1463,6 @@ impl eframe::App for RackApp {
                     }
                 });
         });
-    }
-
-    fn save(&mut self, _storage: &mut dyn eframe::Storage) {
-        self.save_settings();
     }
 }
 
