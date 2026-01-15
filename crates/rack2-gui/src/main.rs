@@ -1,10 +1,13 @@
 mod app;
 mod constants;
 mod menu;
+mod midi_manager;
 mod module_renderer;
 mod project_manager;
+mod rack_workspace;
 mod selection_manager;
 mod settings_manager;
+mod shortcuts;
 mod types;
 mod undo;
 

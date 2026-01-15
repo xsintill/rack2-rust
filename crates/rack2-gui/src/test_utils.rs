@@ -1,7 +1,9 @@
 #![cfg(test)]
 use crate::app::RackApp;
 use crate::menu::show_menu_bar;
+use crate::midi_manager::MidiManager;
 use crate::project_manager::ProjectManager;
+use crate::rack_workspace::RackWorkspace;
 use crate::selection_manager::SelectionManager;
 use crate::undo::UndoManager;
 use eframe::egui::{self, Pos2, Rect, Shape, Vec2, ViewportId, ViewportInfo};
@@ -23,17 +25,10 @@ pub fn create_test_app() -> RackApp {
         project_manager: ProjectManager::default(),
         app_name: "Test App".to_string(),
         version: "0.0.0".to_string(),
-        _midi_in: None,
-        midi_port_name: "None".to_string(),
-        drag_state: None,
-        module_drag: None,
-        zoom: 1.0,
+        midi_manager: MidiManager::default(),
+        workspace: RackWorkspace::new(),
         error_message: None,
         error_open: false,
-        drag_success: false,
-        hovered_port: None,
-        port_interaction_active: false,
-        cable_hovered: false,
         settings: crate::settings_manager::AppSettings {
             recent_files: vec![],
             ui_scale: 1.0,
@@ -47,9 +42,6 @@ pub fn create_test_app() -> RackApp {
         undo_manager: UndoManager::default(),
         selection_manager: SelectionManager::default(),
         scroll_to_selection: false,
-        selection_drag_start: None,
-        grid_start_pos: None,
-        pending_zoom_to_fit: false,
     }
 }
 

@@ -361,10 +361,10 @@ fn test_save_existing_file() {
 fn test_zoom_to_fit() {
     let mut app = create_test_app();
     let mut tester = GuiTester::new();
-    app.pending_zoom_to_fit = false;
+    app.workspace.pending_zoom_to_fit = false;
     assert!(tester.click(&mut app, "View"));
     assert!(tester.click(&mut app, "Zoom to fit modules"));
-    assert!(app.pending_zoom_to_fit);
+    assert!(app.workspace.pending_zoom_to_fit);
 }
 
 #[test]

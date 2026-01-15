@@ -1,5 +1,6 @@
 // use super::*;
 use crate::app::RackApp;
+use crate::rack_workspace::RackWorkspace;
 use crate::settings_manager::AppSettings;
 use crate::test_utils::{create_test_app, GuiTester};
 use crate::types::DragState;
@@ -88,7 +89,8 @@ fn test_calculate_snapped_pos() {
     let hp_width = 10.0;
     let row_height = 100.0;
 
-    let snapped = RackApp::calculate_snapped_pos(start_pos, curr_pos, offset, hp_width, row_height);
+    let snapped =
+        RackWorkspace::calculate_snapped_pos(start_pos, curr_pos, offset, hp_width, row_height);
     // 16 diff -> 1.6 HP -> round to 2 HP -> +20
     // 5 diff -> 0.05 row -> round to 0 -> +0
     assert_eq!(snapped, Pos2::new(120.0, 100.0));
@@ -102,7 +104,8 @@ fn test_calculate_grid_pos() {
     let hp_width = 10.0;
     let row_height = 100.0;
 
-    let (row, hp) = RackApp::calculate_grid_pos(start_pos, curr_pos, offset, hp_width, row_height);
+    let (row, hp) =
+        RackWorkspace::calculate_grid_pos(start_pos, curr_pos, offset, hp_width, row_height);
     assert_eq!(row, 2); // 150/100 = 1.5 -> round to 2
     assert_eq!(hp, 3); // 25/10 = 2.5 -> round to 3
 }
@@ -574,13 +577,14 @@ fn test_cable_interaction_coverage() {
     });
 
     // 2. Simulate cable hover state
-    app.cable_hovered = true;
+    app.workspace.cable_hovered = true;
     tester.run_frame(&mut app, |ctx, app| {
         app.update_ui(ctx);
     });
 
     // 3. Simulate dragging a new cable (from port)
-    app.drag_state = Some(DragState { from_module: 0, from_port: 0, from_is_input: false });
+    app.workspace.drag_state =
+        Some(DragState { from_module: 0, from_port: 0, from_is_input: false });
 
     tester.run_frame(&mut app, |ctx, app| {
         // Simulate mouse move
@@ -605,13 +609,14 @@ fn test_scroll_conditions() {
     });
 
     // Condition 2: Drag state active
-    app.drag_state = Some(DragState { from_module: 0, from_port: 0, from_is_input: false });
+    app.workspace.drag_state =
+        Some(DragState { from_module: 0, from_port: 0, from_is_input: false });
     tester.run_frame(&mut app, |ctx, app| {
         app.update_ui(ctx);
     });
 
     // Condition 3: Cable hovered
-    app.cable_hovered = true;
+    app.workspace.cable_hovered = true;
     tester.run_frame(&mut app, |ctx, app| {
         app.update_ui(ctx);
     });
@@ -630,24 +635,24 @@ fn test_zoom_limits() {
     let mut tester = GuiTester::new();
 
     // Zoom way out
-    app.zoom = 0.25;
+    app.workspace.zoom = 0.25;
     tester.run_frame(&mut app, |ctx, app| {
         let mut input = eframe::egui::RawInput::default();
         input.events.push(eframe::egui::Event::Zoom(0.1));
         ctx.begin_frame(input);
         app.update_ui(ctx);
     });
-    assert_eq!(app.zoom, 0.25); // Should be clamped
+    assert_eq!(app.workspace.zoom, 0.25); // Should be clamped
 
     // Zoom way in
-    app.zoom = 4.0;
+    app.workspace.zoom = 4.0;
     tester.run_frame(&mut app, |ctx, app| {
         let mut input = eframe::egui::RawInput::default();
         input.events.push(eframe::egui::Event::Zoom(10.0));
         ctx.begin_frame(input);
         app.update_ui(ctx);
     });
-    assert_eq!(app.zoom, 4.0); // Should be clamped
+    assert_eq!(app.workspace.zoom, 4.0); // Should be clamped
 }
 
 #[test]
@@ -680,7 +685,7 @@ fn test_box_selection() {
     });
 
     // Check selection_drag_start
-    assert!(app.selection_drag_start.is_some());
+    assert!(app.workspace.selection_drag_start.is_some());
 
     // 2. Move to 50,50 (inside module rect)
     tester.run_frame(&mut app, |ctx, app| {
@@ -767,7 +772,7 @@ fn test_update_ui_zoom() {
     let mut app = create_test_app();
     let mut tester = GuiTester::new();
 
-    app.zoom = 1.0;
+    app.workspace.zoom = 1.0;
 
     // Simulate zoom in
     tester.run_frame(&mut app, |ctx, app| {
@@ -778,7 +783,7 @@ fn test_update_ui_zoom() {
     });
 
     // Zoom should have changed
-    assert!(app.zoom > 1.0);
+    assert!(app.workspace.zoom > 1.0);
 }
 
 #[test]
@@ -828,7 +833,7 @@ fn test_zoom_logic_explicit() {
     let mut app = create_test_app();
     let mut tester = GuiTester::new();
 
-    app.zoom = 1.0;
+    app.workspace.zoom = 1.0;
 
     // Simulate zoom in
     tester.run_frame(&mut app, |ctx, app| {
@@ -839,7 +844,7 @@ fn test_zoom_logic_explicit() {
     });
 
     // Zoom should have changed
-    assert!(app.zoom > 1.0);
+    assert!(app.workspace.zoom > 1.0);
 }
 
 #[test]

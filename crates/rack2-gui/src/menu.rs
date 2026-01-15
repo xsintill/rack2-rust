@@ -637,7 +637,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             let min_zoom_log = -2.0f32; // log2(0.25)
             let total_range = zoom_range_log - min_zoom_log;
 
-            let current_log = app.zoom.log2();
+            let current_log = app.workspace.zoom.log2();
             let t = (current_log - min_zoom_log) / total_range;
 
             let (rect, response) = ui.allocate_at_least(
@@ -646,12 +646,12 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             );
 
             if response.double_clicked() {
-                app.zoom = 1.0;
+                app.workspace.zoom = 1.0;
             } else if response.dragged() {
                 let delta = response.drag_delta().x / rect.width();
                 let new_t = (t + delta).clamp(0.0, 1.0);
                 let new_log = min_zoom_log + new_t * total_range;
-                app.zoom = 2.0f32.powf(new_log);
+                app.workspace.zoom = 2.0f32.powf(new_log);
             }
 
             // Draw
@@ -676,7 +676,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             ui.painter().text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
-                format!("Zoom: {:.0}%", app.zoom * 100.0),
+                format!("Zoom: {:.0}%", app.workspace.zoom * 100.0),
                 egui::FontId::proportional(14.0),
                 egui::Color32::WHITE,
             );
@@ -688,7 +688,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
                 ))
                 .clicked()
             {
-                app.pending_zoom_to_fit = true;
+                app.workspace.pending_zoom_to_fit = true;
                 ui.close_menu();
             }
 
