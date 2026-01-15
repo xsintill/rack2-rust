@@ -296,7 +296,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
                 }
             }
             // Save selection as...
-            let has_selection = !app.selected_modules.is_empty();
+            let has_selection = !app.selection_manager.selected_modules.is_empty();
             if ui
                 .add_enabled(has_selection, Button::new("Save selection as...").wrap(false))
                 .clicked()
@@ -394,7 +394,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             ui.separator();
 
             // 0 selected modules (Label)
-            let num_selected = app.selected_modules.len();
+            let num_selected = app.selection_manager.selected_modules.len();
             ui.label(format!("{} selected modules", num_selected));
 
             // Select all
@@ -423,7 +423,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             }
 
             // Copy
-            let has_selection = !app.selected_modules.is_empty();
+            let has_selection = !app.selection_manager.selected_modules.is_empty();
             if ui
                 .add_enabled(
                     has_selection,
@@ -482,7 +482,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             }
 
             // Initialize
-            let enabled = !app.selected_modules.is_empty();
+            let enabled = !app.selection_manager.selected_modules.is_empty();
             if ui
                 .add_enabled(
                     enabled,

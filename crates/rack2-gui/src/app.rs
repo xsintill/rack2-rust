@@ -2,6 +2,7 @@ use crate::constants::{HP_WIDTH, ROW_HEIGHT};
 use crate::menu::show_menu_bar;
 use crate::module_renderer::draw_module;
 use crate::project_manager::ProjectManager;
+use crate::selection_manager::SelectionManager;
 use crate::settings_manager::AppSettings;
 use crate::types::{CableAction, DragState, ModuleDragState, RenderContext};
 use crate::undo::UndoManager;
@@ -32,7 +33,7 @@ pub struct RackApp {
     pub error_open: bool,
     pub drag_success: bool,
     pub hovered_port: Option<(usize, bool, usize)>,
-    pub selected_cable: Option<usize>,
+    // pub selected_cable: Option<usize>, // Moved to selection_manager
     pub port_interaction_active: bool,
     pub cable_hovered: bool,
     pub settings: AppSettings,
@@ -40,7 +41,8 @@ pub struct RackApp {
     pub help_title: String,
     pub help_text: String,
     pub undo_manager: UndoManager,
-    pub selected_modules: std::collections::HashSet<usize>,
+    pub selection_manager: SelectionManager,
+    // pub selected_modules: std::collections::HashSet<usize>, // Moved to selection_manager
     #[allow(dead_code)]
     pub scroll_to_selection: bool,
     pub selection_drag_start: Option<Pos2>,
@@ -199,7 +201,7 @@ impl RackApp {
             error_open: false,
             drag_success: false,
             hovered_port: None,
-            selected_cable: None,
+            // selected_cable: None,
             port_interaction_active: false,
             cable_hovered: false,
             settings,
@@ -207,7 +209,8 @@ impl RackApp {
             help_title: String::new(),
             help_text: String::new(),
             undo_manager: UndoManager::default(),
-            selected_modules: std::collections::HashSet::new(),
+            selection_manager: SelectionManager::default(),
+            // selected_modules: std::collections::HashSet::new(),
             scroll_to_selection: false,
             selection_drag_start: None,
             grid_start_pos: None,
@@ -217,166 +220,33 @@ impl RackApp {
 
     pub fn copy_selection(&self) -> Option<String> {
         let engine = self.engine.lock().unwrap();
-        let full_patch = engine.to_patch();
-        drop(engine);
-
-        if self.selected_modules.is_empty() {
-            return None;
-        }
-
-        let mut cables = Vec::new();
-
-        // 1. Collect selected modules (and build ID map for remapping)
-        // We need to re-index modules from 0..N for the clipboard patch.
-        let mut old_id_to_new_id = HashMap::new();
-        let mut new_modules = Vec::new();
-
-        for (i, module_def) in full_patch.modules.iter().enumerate() {
-            if self.selected_modules.contains(&i) {
-                let new_id = new_modules.len();
-                old_id_to_new_id.insert(i, new_id);
-                new_modules.push(module_def.clone());
-            }
-        }
-
-        // 2. Collect cables where BOTH ends are selected, and REMAP IDs
-        for cable in full_patch.cables {
-            let src_idx = cable.from_module as usize;
-            let dst_idx = cable.to_module as usize;
-
-            if let (Some(&new_src), Some(&new_dst)) =
-                (old_id_to_new_id.get(&src_idx), old_id_to_new_id.get(&dst_idx))
-            {
-                let mut new_cable = cable.clone();
-                new_cable.from_module = new_src as u32; // Patch uses u64 for IDs? struct says u64
-                new_cable.to_module = new_dst as u32;
-                cables.push(new_cable);
-            }
-        }
-
-        let selection_patch = Patch { name: "Selection".to_string(), modules: new_modules, cables };
-
-        serde_json::to_string_pretty(&selection_patch).ok()
+        self.selection_manager.copy_selection(&engine)
     }
 
     pub fn paste_from_text(&mut self, text: String, target_pos: Option<(usize, usize)>) {
-        // 1. Deserialize
-        let mut patch: Patch = match serde_json::from_str(&text) {
-            Ok(p) => p,
-            Err(_) => {
-                self.status_msg = "Clipboard does not contain valid patch data".to_string();
-                return;
-            }
-        };
-
-        if patch.modules.is_empty() {
-            self.status_msg = "Clipboard patch is empty".to_string();
-            return;
-        }
-
-        // 2. Normalize positions (find min row/hp)
-        let mut min_row = usize::MAX;
-        let mut min_hp = usize::MAX;
-
-        for m in &patch.modules {
-            if m.row < min_row {
-                min_row = m.row;
-            }
-            if m.position < min_hp {
-                min_hp = m.position;
-            }
-        }
-
-        // Normalize to (0,0) relative
-        for m in &mut patch.modules {
-            m.row = m.row.saturating_sub(min_row);
-            m.position = m.position.saturating_sub(min_hp);
-        }
-
-        // 3. Calculate target position
-        let engine_arc = self.engine.clone();
-        let mut engine = engine_arc.lock().unwrap();
-        let num_modules_before = engine.num_modules();
-
-        let (start_row, start_hp) = if let Some((t_row, t_hp)) = target_pos {
-            (t_row, t_hp)
-        } else {
-            // Default placement (below existing)
-            let mut max_row = 0;
-            let mut max_height_in_last_row = 0;
-
-            for (r, _) in engine.module_positions.iter() {
-                if *r > max_row {
-                    max_row = *r;
-                    max_height_in_last_row = 1;
-                } else if *r == max_row {
-                    max_height_in_last_row = 1;
-                }
-            }
-
-            let r =
-                if engine.modules().is_empty() { 0 } else { max_row + max_height_in_last_row + 1 };
-            (r, 0)
-        };
-
-        // 4. Serialize back to string for loader
-        if let Ok(json) = serde_json::to_string(&patch) {
-            if rack2_loader::load_from_json_offset(&json, &mut engine, start_row, start_hp).is_ok()
-            {
-                let num_modules_after = engine.num_modules();
-                self.selected_modules.clear();
-                for i in num_modules_before..num_modules_after {
-                    self.selected_modules.insert(i);
-                }
-                self.status_msg = "Pasted selection".to_string();
-                self.project_manager.is_dirty = true;
-            } else {
-                self.status_msg = "Failed to load pasted patch".to_string();
-            }
-        }
+        let mut engine = self.engine.lock().unwrap();
+        self.status_msg = self.selection_manager.paste_from_text(
+            text,
+            target_pos,
+            &mut engine,
+            &mut self.project_manager,
+            &mut self.undo_manager,
+        );
     }
 
     pub fn duplicate_selection(&mut self, with_cables: bool) {
-        if self.selected_modules.is_empty() {
-            return;
-        }
-
-        // 1. Copy (get JSON)
-        if let Some(json) = self.copy_selection() {
-            // 2. Deserialize to modify if needed (e.g. strip cables if !with_cables)
-            // But copy_selection already copies cables between selected modules.
-            // If with_cables is false, we should remove cables from the JSON/Patch.
-
-            let mut patch: Patch = serde_json::from_str(&json).unwrap();
-
-            if !with_cables {
-                patch.cables.clear();
-            }
-
-            // 3. Paste (using logic to place efficiently)
-            // For duplication, VCV Rack usually places them shifted slightly or below.
-            // If we use `paste_from_text` with None, it places below.
-            // Let's use that for now.
-            // Or if we want "smart duplicate" (shift right if space, else down), that's more complex.
-            // Standard "Paste" logic puts it at the bottom.
-            // Let's stick to standard paste logic for now.
-
-            // Re-serialize
-            let new_json = serde_json::to_string(&patch).unwrap();
-            self.paste_from_text(new_json, None);
-            self.status_msg = "Duplicated selection".to_string();
-        }
+        let mut engine = self.engine.lock().unwrap();
+        self.status_msg = self.selection_manager.duplicate_selection(
+            with_cables,
+            &mut engine,
+            &mut self.project_manager,
+            &mut self.undo_manager,
+        );
     }
 
     pub fn select_all(&mut self) {
         let engine = self.engine.lock().unwrap();
-        let count = engine.num_modules();
-        drop(engine);
-
-        self.selected_modules.clear();
-        for i in 0..count {
-            self.selected_modules.insert(i);
-        }
+        self.selection_manager.select_all(&engine);
     }
 
     pub fn push_undo_state(&mut self, action_name: &str) {
@@ -427,104 +297,30 @@ impl RackApp {
     }
 
     pub fn delete_selection(&mut self) {
-        let engine_arc = self.engine.clone();
-        let mut engine = engine_arc.lock().unwrap();
-        if self.selected_modules.is_empty() {
-            return;
-        }
-
-        // Push undo
-        let patch = engine.to_patch();
-        if let Ok(json) = serde_json::to_string(&patch) {
-            self.undo_manager.push_state(json, "delete selection".to_string());
-        }
-
-        // Convert set to sorted vec (descending) to avoid index shift issues
-        let mut indices: Vec<usize> = self.selected_modules.iter().cloned().collect();
-        indices.sort_by(|a, b| b.cmp(a));
-
-        for idx in indices {
-            engine.remove_module(idx);
-        }
-
-        self.selected_modules.clear();
-        self.project_manager.is_dirty = true;
-        self.status_msg = "Deleted selection".to_string();
+        let mut engine = self.engine.lock().unwrap();
+        self.status_msg = self.selection_manager.delete_selection(
+            &mut engine,
+            &mut self.project_manager,
+            &mut self.undo_manager,
+        );
     }
 
     pub fn initialize_selection(&mut self) {
-        if self.selected_modules.is_empty() {
-            return;
-        }
-
-        // Push undo state
-        {
-            let engine = self.engine.lock().unwrap();
-            let patch = engine.to_patch();
-            if let Ok(json) = serde_json::to_string(&patch) {
-                self.undo_manager.push_state(json, "initialize selection".to_string());
-            }
-        }
-
         let mut engine = self.engine.lock().unwrap();
-        let mut changed = false;
-
-        for &idx in &self.selected_modules {
-            if let Some(module) = engine.modules_mut().get_mut(idx) {
-                let kind = module.name().to_string();
-                if let Some(default_module) = rack2_loader::create_module(&kind) {
-                    for i in 0..module.num_params() {
-                        let default_val = default_module.get_param(i);
-                        if (module.get_param(i) - default_val).abs() > 0.0001 {
-                            module.set_param(i, default_val);
-                            changed = true;
-                        }
-                    }
-                }
-            }
-        }
-
-        if changed {
-            self.project_manager.is_dirty = true;
-            self.status_msg = "Initialized selection".to_string();
-        }
+        self.status_msg = self.selection_manager.initialize_selection(
+            &mut engine,
+            &mut self.project_manager,
+            &mut self.undo_manager,
+        );
     }
 
     pub fn randomize_selection(&mut self) {
-        if self.selected_modules.is_empty() {
-            return;
-        }
-
-        // Push undo state
-        {
-            let engine = self.engine.lock().unwrap();
-            let patch = engine.to_patch();
-            if let Ok(json) = serde_json::to_string(&patch) {
-                self.undo_manager.push_state(json, "randomize selection".to_string());
-            }
-        }
-
         let mut engine = self.engine.lock().unwrap();
-        let mut rng = rand::rng();
-        let mut changed = false;
-
-        for &idx in &self.selected_modules {
-            if let Some(module) = engine.modules_mut().get_mut(idx) {
-                for i in 0..module.num_params() {
-                    let range = module.param_range(i);
-                    let min = *range.start();
-                    let max = *range.end();
-                    let val = rng.random_range(min..=max);
-                    module.set_param(i, val);
-                    changed = true;
-                }
-            }
-        }
-
-        if changed {
-            self.project_manager.is_dirty = true;
-            self.status_msg = "Randomized selection".to_string();
-        }
+        self.status_msg = self.selection_manager.randomize_selection(
+            &mut engine,
+            &mut self.project_manager,
+            &mut self.undo_manager,
+        );
     }
 
     pub fn clear_cables(&mut self) {
@@ -546,80 +342,25 @@ impl RackApp {
     }
 
     pub fn disconnect_selection(&mut self) {
-        let engine_arc = self.engine.clone();
-        let mut engine = engine_arc.lock().unwrap();
-        if self.selected_modules.is_empty() {
-            return;
-        }
-
-        let cables = engine.cables().to_vec();
-        let mut indices_to_remove = Vec::new();
-
-        for (i, cable) in cables.iter().enumerate() {
-            let from_mod = cable.from_module as usize;
-            let to_mod = cable.to_module as usize;
-
-            if self.selected_modules.contains(&from_mod) || self.selected_modules.contains(&to_mod)
-            {
-                indices_to_remove.push(i);
-            }
-        }
-
-        if indices_to_remove.is_empty() {
-            return;
-        }
-
-        // Push undo state
-        let patch = engine.to_patch();
-        if let Ok(json) = serde_json::to_string(&patch) {
-            self.undo_manager.push_state(json, "disconnect cables".to_string());
-        }
-
-        // Remove in reverse order to preserve indices
-        indices_to_remove.sort_by(|a, b| b.cmp(a));
-        for idx in indices_to_remove {
-            engine.remove_cable(idx);
-        }
-
-        self.project_manager.is_dirty = true;
-        self.status_msg = "Disconnected cables".to_string();
+        let mut engine = self.engine.lock().unwrap();
+        self.status_msg = self.selection_manager.disconnect_selection(
+            &mut engine,
+            &mut self.project_manager,
+            &mut self.undo_manager,
+        );
     }
 
     pub fn bypass_selection(&mut self) {
-        if self.selected_modules.is_empty() {
-            return;
-        }
-
         let mut engine = self.engine.lock().unwrap();
-
-        // Determine target state
-        let mut any_active = false;
-        for &idx in &self.selected_modules {
-            if !engine.is_bypassed(idx) {
-                any_active = true;
-                break;
-            }
-        }
-
-        let target_bypass = any_active; // If any is active (not bypassed), we want to bypass all.
-
-        for &idx in &self.selected_modules {
-            engine.set_bypassed(idx, target_bypass);
-        }
-
-        drop(engine);
-        self.push_undo_state("bypass selection");
-        self.project_manager.is_dirty = true;
-        self.status_msg = if target_bypass {
-            "Bypassed selection".to_string()
-        } else {
-            "Unbypassed selection".to_string()
-        };
+        self.status_msg = self.selection_manager.bypass_selection(
+            &mut engine,
+            &mut self.project_manager,
+            &mut self.undo_manager,
+        );
     }
 
     pub fn deselect_all(&mut self) {
-        self.selected_modules.clear();
-        self.selected_cable = None;
+        self.selection_manager.deselect_all();
     }
 }
 
@@ -981,7 +722,7 @@ impl RackApp {
                         cable_actions: &mut cable_actions,
                         drag_state: &mut self.drag_state,
                         drag_success: &mut self.drag_success,
-                        selected_cable: &mut self.selected_cable,
+                        selected_cable: &mut self.selection_manager.selected_cable,
                         is_dirty: &mut self.project_manager.is_dirty,
                         visual_positions: &visual_positions,
                         undo_param_change: &mut undo_param_change,
@@ -1111,15 +852,15 @@ impl RackApp {
                                     any_cable_hovered = true;
 
                                     if ui.input(|i| i.pointer.primary_clicked()) {
-                                        self.selected_cable = Some(i);
+                                        self.selection_manager.selected_cable = Some(i);
                                         if !ui.input(|i| i.modifiers.shift) {
-                                            self.selected_modules.clear();
+                                            self.selection_manager.selected_modules.clear();
                                         }
                                     }
                                 }
                             }
 
-                            let is_selected = self.selected_cable == Some(i);
+                            let is_selected = self.selection_manager.selected_cable == Some(i);
 
                             if is_selected {
                                 color = egui::Color32::YELLOW;
@@ -1153,7 +894,7 @@ impl RackApp {
                     {
                         self.selection_drag_start = ui.input(|i| i.pointer.hover_pos());
                         if !ui.input(|i| i.modifiers.shift) {
-                            self.selected_modules.clear();
+                            self.selection_manager.selected_modules.clear();
                         }
                     }
 
@@ -1197,7 +938,7 @@ impl RackApp {
                                     );
 
                                     if rect.intersects(mod_rect) {
-                                        self.selected_modules.insert(i);
+                                        self.selection_manager.selected_modules.insert(i);
                                     }
                                 }
                             }

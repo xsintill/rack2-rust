@@ -2,6 +2,7 @@
 use crate::app::RackApp;
 use crate::menu::show_menu_bar;
 use crate::project_manager::ProjectManager;
+use crate::selection_manager::SelectionManager;
 use crate::undo::UndoManager;
 use eframe::egui::{self, Pos2, Rect, Shape, Vec2, ViewportId, ViewportInfo};
 use eframe::epaint::ClippedShape;
@@ -31,7 +32,6 @@ pub fn create_test_app() -> RackApp {
         error_open: false,
         drag_success: false,
         hovered_port: None,
-        selected_cable: None,
         port_interaction_active: false,
         cable_hovered: false,
         settings: crate::settings_manager::AppSettings {
@@ -45,7 +45,7 @@ pub fn create_test_app() -> RackApp {
         help_title: "".to_string(),
         help_text: "".to_string(),
         undo_manager: UndoManager::default(),
-        selected_modules: HashSet::new(),
+        selection_manager: SelectionManager::default(),
         scroll_to_selection: false,
         selection_drag_start: None,
         grid_start_pos: None,

@@ -187,10 +187,12 @@ fn test_select_all_deselect_all() {
     }
 
     app.select_all();
-    assert_eq!(app.selected_modules.len(), 2);
+    assert_eq!(app.selection_manager.selected_modules.len(), 2);
 
+    app.selection_manager.selected_cable = Some(0);
     app.deselect_all();
-    assert!(app.selected_modules.is_empty());
+    assert!(app.selection_manager.selected_cable.is_none());
+    assert!(app.selection_manager.selected_modules.is_empty());
 }
 
 #[test]
@@ -327,7 +329,7 @@ fn test_disconnect_selection() {
     }
 
     // Select m1
-    app.selected_modules.insert(0);
+    app.selection_manager.selected_modules.insert(0);
     app.disconnect_selection();
 
     let engine = app.engine.lock().unwrap();
@@ -349,7 +351,7 @@ fn test_disconnect_selection_partial() {
     }
 
     // Select m3 only. Should remove cable 2 but keep cable 1.
-    app.selected_modules.insert(2);
+    app.selection_manager.selected_modules.insert(2);
     app.disconnect_selection();
 
     let engine = app.engine.lock().unwrap();
@@ -366,7 +368,7 @@ fn test_bypass_selection() {
         let mut engine = app.engine.lock().unwrap();
         engine.register_module(rack2_loader::create_module("SineOsc").unwrap());
     }
-    app.selected_modules.insert(0);
+    app.selection_manager.selected_modules.insert(0);
     app.bypass_selection();
 
     {
@@ -389,8 +391,8 @@ fn test_bypass_selection_mixed() {
         engine.register_module(rack2_loader::create_module("SineOsc").unwrap());
         engine.register_module(rack2_loader::create_module("SineOsc").unwrap());
     }
-    app.selected_modules.insert(0);
-    app.selected_modules.insert(1);
+    app.selection_manager.selected_modules.insert(0);
+    app.selection_manager.selected_modules.insert(1);
 
     // Set m1 bypassed
     {
@@ -416,7 +418,7 @@ fn test_initialize_selection_dirty() {
         let m = engine.register_module(rack2_loader::create_module("SineOsc").unwrap());
         engine.modules_mut()[m].set_param(0, 0.5); // Change param
     }
-    app.selected_modules.insert(0);
+    app.selection_manager.selected_modules.insert(0);
     app.project_manager.is_dirty = false;
 
     app.initialize_selection();
@@ -432,7 +434,7 @@ fn test_randomize_selection_range() {
         let mut engine = app.engine.lock().unwrap();
         engine.register_module(rack2_loader::create_module("SineOsc").unwrap());
     }
-    app.selected_modules.insert(0);
+    app.selection_manager.selected_modules.insert(0);
     app.randomize_selection();
     assert_eq!(app.status_msg, "Randomized selection");
 }
@@ -565,7 +567,7 @@ fn test_cable_interaction_coverage() {
 
     // 1. Hover over cable
     // Simulate `selected_cable` state directly to test rendering of selected cable.
-    app.selected_cable = Some(0);
+    app.selection_manager.selected_cable = Some(0);
 
     tester.run_frame(&mut app, |ctx, app| {
         app.update_ui(ctx);
@@ -706,7 +708,7 @@ fn test_box_selection() {
     });
 
     // Module 0 should be selected
-    assert!(app.selected_modules.contains(&0));
+    assert!(app.selection_manager.selected_modules.contains(&0));
 }
 
 #[test]
@@ -719,7 +721,7 @@ fn test_copy_paste_shortcuts() {
         let mut engine = app.engine.lock().unwrap();
         engine.register_module(rack2_loader::create_module("SineOsc").unwrap());
     }
-    app.selected_modules.insert(0);
+    app.selection_manager.selected_modules.insert(0);
 
     // 1. Ctrl+C (Copy)
     tester.run_frame(&mut app, |ctx, app| {
@@ -803,7 +805,7 @@ fn test_update_loop_shortcuts() {
         ctx.begin_frame(input);
         app.update_ui(ctx);
     });
-    assert!(!app.selected_modules.is_empty());
+    assert!(!app.selection_manager.selected_modules.is_empty());
 
     // Delete
     tester.run_frame(&mut app, |ctx, app| {
@@ -818,7 +820,7 @@ fn test_update_loop_shortcuts() {
         ctx.begin_frame(input);
         app.update_ui(ctx);
     });
-    assert!(app.selected_modules.is_empty());
+    assert!(app.selection_manager.selected_modules.is_empty());
 }
 
 #[test]
@@ -850,7 +852,7 @@ fn test_shortcuts_extended() {
         let mut engine = app.engine.lock().unwrap();
         engine.register_module(rack2_loader::create_module("SineOsc").unwrap());
     }
-    app.selected_modules.insert(0);
+    app.selection_manager.selected_modules.insert(0);
 
     // Ctrl+D (Duplicate)
     tester.run_frame(&mut app, |ctx, app| {
@@ -869,8 +871,8 @@ fn test_shortcuts_extended() {
     assert_eq!(app.status_msg, "Duplicated selection");
 
     // Ctrl+I (Initialize)
-    app.selected_modules.insert(0); // Ensure selected
-                                    // Change param to make it dirty
+    app.selection_manager.selected_modules.insert(0); // Ensure selected
+                                                      // Change param to make it dirty
     {
         let mut engine = app.engine.lock().unwrap();
         engine.modules_mut()[0].set_param(0, 0.5);

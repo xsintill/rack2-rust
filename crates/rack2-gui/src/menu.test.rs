@@ -27,7 +27,7 @@ fn test_edit_menu_actions_extended() {
     app.engine.lock().unwrap().register_module(Box::new(rack2_dsp::amp::Gain::new(1.0)));
     let module_count = app.engine.lock().unwrap().modules().len();
     let module_id = module_count - 1;
-    app.selected_modules.insert(module_id);
+    app.selection_manager.selected_modules.insert(module_id);
 
     assert!(tester.click(&mut app, "Edit"));
     assert!(tester.click(&mut app, "Duplicate"));
@@ -200,7 +200,7 @@ fn test_edit_menu_more_actions() {
 
     // Setup: 1 module selected
     app.engine.lock().unwrap().register_module(Box::new(rack2_dsp::amp::Gain::new(1.0)));
-    app.selected_modules.insert(0);
+    app.selection_manager.selected_modules.insert(0);
 
     // Test Initialize
     assert!(tester.click(&mut app, "Edit"));
@@ -218,7 +218,7 @@ fn test_edit_menu_more_actions() {
     assert!(tester.click(&mut app, "Edit"));
     assert!(tester.click(&mut app, "Delete"));
     assert_eq!(app.engine.lock().unwrap().num_modules(), 0);
-    assert!(app.selected_modules.is_empty());
+    assert!(app.selection_manager.selected_modules.is_empty());
 }
 
 #[test]
@@ -233,8 +233,8 @@ fn test_edit_menu_duplicate_with_cables() {
         engine.register_module(Box::new(rack2_dsp::amp::Gain::new(1.0)));
         engine.add_cable(0, 0, 1, 0);
     }
-    app.selected_modules.insert(0);
-    app.selected_modules.insert(1);
+    app.selection_manager.selected_modules.insert(0);
+    app.selection_manager.selected_modules.insert(1);
 
     assert!(tester.click(&mut app, "Edit"));
     assert!(tester.click(&mut app, "   └ with cables"));
@@ -569,12 +569,12 @@ fn test_recent_files_empty() {
 fn test_edit_menu_selection_label() {
     let mut app = create_test_app();
     let mut tester = GuiTester::new();
-    app.selected_modules.clear();
+    app.selection_manager.selected_modules.clear();
     assert!(tester.click(&mut app, "Edit"));
     assert!(tester.exists(&mut app, "0 selected modules"));
     tester.click(&mut app, "Edit");
     app.engine.lock().unwrap().register_module(Box::new(rack2_dsp::amp::Gain::new(1.0)));
-    app.selected_modules.insert(0);
+    app.selection_manager.selected_modules.insert(0);
     assert!(tester.click(&mut app, "Edit"));
     assert!(tester.exists(&mut app, "1 selected modules"));
 }
@@ -585,7 +585,7 @@ fn test_clipboard_interactions() {
     let mut app = create_test_app();
     let mut tester = GuiTester::new();
     app.engine.lock().unwrap().register_module(Box::new(rack2_dsp::amp::Gain::new(1.0)));
-    app.selected_modules.insert(0);
+    app.selection_manager.selected_modules.insert(0);
     assert!(tester.click(&mut app, "Edit"));
     assert!(tester.click(&mut app, "Copy"));
     if app.status_msg == "Copied selection" {
