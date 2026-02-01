@@ -16,7 +16,6 @@ pub fn draw_module(
     i: usize,
     module: &mut dyn rack2_plugin_api::Module,
     rect: egui::Rect,
-    is_dragged: bool,
     is_bypassed: bool,
     ctx: &mut RenderContext,
 ) {
@@ -24,12 +23,24 @@ pub fn draw_module(
     let mut ui = ui.child_ui(rect, egui::Layout::top_down(egui::Align::Min));
     // ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::RED)); // Debug bounds
 
+    let is_dragged = ctx.module_drag.as_ref().is_some_and(|d| d.index == i);
+    let is_selected = ctx.selected_modules.contains(&i);
+
     // Draw Module Background
     ui.painter().rect_filled(rect, 3.0, Color32::from_rgb(40, 40, 40));
     ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, Color32::from_gray(80)));
 
     if is_bypassed {
         ui.painter().rect_filled(rect, 3.0, Color32::from_rgba_premultiplied(0, 0, 0, 150));
+    }
+
+    if is_selected {
+        ui.painter().rect_filled(rect, 3.0, Color32::from_rgba_premultiplied(255, 0, 0, 160));
+        ui.painter().rect_stroke(
+            rect,
+            3.0,
+            Stroke::new(2.0, Color32::from_rgba_premultiplied(255, 0, 0, 160)),
+        );
     }
 
     ui.push_id(i, |ui| {
@@ -53,6 +64,19 @@ pub fn draw_module(
                 egui::FontId::proportional(16.0 * ctx.zoom),
                 Color32::WHITE,
             );
+
+            if header_resp.clicked() {
+                if ui.input(|i| i.modifiers.shift) {
+                    if ctx.selected_modules.contains(&i) {
+                        ctx.selected_modules.remove(&i);
+                    } else {
+                        ctx.selected_modules.insert(i);
+                    }
+                } else {
+                    ctx.selected_modules.clear();
+                    ctx.selected_modules.insert(i);
+                }
+            }
 
             if header_resp.drag_started() && !is_dragged {
                 if let Some(ptr) = ui.input(|i| i.pointer.hover_pos()) {

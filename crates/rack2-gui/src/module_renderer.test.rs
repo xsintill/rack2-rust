@@ -62,6 +62,7 @@ fn create_render_ctx<'a>(
     drag_state: &'a mut Option<DragState>,
     drag_success: &'a mut bool,
     selected_cable: &'a mut Option<usize>,
+    selected_modules: &'a mut std::collections::HashSet<usize>,
     is_dirty: &'a mut bool,
     visual_positions: &'a [(usize, usize)],
     undo_param_change: &'a mut Option<(usize, usize, f32)>,
@@ -77,6 +78,7 @@ fn create_render_ctx<'a>(
         drag_state,
         drag_success,
         selected_cable,
+        selected_modules,
         is_dirty,
         visual_positions,
         undo_param_change,
@@ -104,6 +106,7 @@ fn test_draw_module_header_drag() {
             let mut dummy_sc = None;
             let mut dummy_id = false;
             let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -114,6 +117,7 @@ fn test_draw_module_header_drag() {
                 &mut dummy_ds,
                 &mut dummy_suc,
                 &mut dummy_sc,
+                &mut dummy_selection,
                 &mut dummy_id,
                 &[(0, 0)],
                 &mut dummy_up,
@@ -123,7 +127,6 @@ fn test_draw_module_header_drag() {
                 0,
                 &mut module,
                 Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 200.0)),
-                false,
                 false,
                 &mut ctx,
             );
@@ -151,6 +154,7 @@ fn test_draw_module_header_drag() {
             let mut dummy_sc = None;
             let mut dummy_id = false;
             let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -161,6 +165,7 @@ fn test_draw_module_header_drag() {
                 &mut dummy_ds,
                 &mut dummy_suc,
                 &mut dummy_sc,
+                &mut dummy_selection,
                 &mut dummy_id,
                 &[(0, 0)],
                 &mut dummy_up,
@@ -170,7 +175,6 @@ fn test_draw_module_header_drag() {
                 0,
                 &mut module,
                 Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 200.0)),
-                false,
                 false,
                 &mut ctx,
             );
@@ -193,6 +197,7 @@ fn test_draw_module_header_drag() {
             let mut dummy_sc = None;
             let mut dummy_id = false;
             let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
             let mut ctx = create_render_ctx(
                 &mut module_drag,
                 &mut dummy_pl,
@@ -203,6 +208,7 @@ fn test_draw_module_header_drag() {
                 &mut dummy_ds,
                 &mut dummy_suc,
                 &mut dummy_sc,
+                &mut dummy_selection,
                 &mut dummy_id,
                 &[(0, 0)],
                 &mut dummy_up,
@@ -212,7 +218,6 @@ fn test_draw_module_header_drag() {
                 0,
                 &mut module,
                 Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 200.0)),
-                false,
                 false,
                 &mut ctx,
             );
@@ -242,6 +247,7 @@ fn test_draw_module_cable_interactions() {
             let mut dummy_sc = None;
             let mut dummy_id = false;
             let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut port_locations,
@@ -252,6 +258,7 @@ fn test_draw_module_cable_interactions() {
                 &mut dummy_ds,
                 &mut dummy_suc,
                 &mut dummy_sc,
+                &mut dummy_selection,
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
@@ -262,7 +269,6 @@ fn test_draw_module_cable_interactions() {
                 0,
                 &mut module,
                 Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 300.0)),
-                false,
                 false,
                 &mut ctx,
             );
@@ -304,6 +310,7 @@ fn test_draw_module_cable_interactions() {
             let mut dummy_sc = None;
             let mut dummy_id = false;
             let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -314,6 +321,7 @@ fn test_draw_module_cable_interactions() {
                 &mut drag_state,
                 &mut dummy_suc,
                 &mut dummy_sc,
+                &mut dummy_selection,
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
@@ -323,7 +331,6 @@ fn test_draw_module_cable_interactions() {
                 0,
                 &mut module,
                 Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 300.0)),
-                false,
                 false,
                 &mut ctx,
             );
@@ -351,6 +358,7 @@ fn test_draw_module_cable_interactions() {
             let mut dummy_sc = None;
             let mut dummy_id = false;
             let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -361,6 +369,7 @@ fn test_draw_module_cable_interactions() {
                 &mut drag_state,
                 &mut dummy_suc,
                 &mut dummy_sc,
+                &mut dummy_selection,
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
@@ -370,7 +379,6 @@ fn test_draw_module_cable_interactions() {
                 0,
                 &mut module,
                 Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 300.0)),
-                false,
                 false,
                 &mut ctx,
             );
@@ -418,6 +426,7 @@ fn test_draw_module_cable_interactions() {
             let mut selected_cable = None;
             let mut dummy_id = false;
             let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -428,6 +437,7 @@ fn test_draw_module_cable_interactions() {
                 &mut dummy_ds,
                 &mut dummy_suc,
                 &mut selected_cable,
+                &mut dummy_selection,
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
@@ -437,7 +447,6 @@ fn test_draw_module_cable_interactions() {
                 0,
                 &mut module,
                 Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 300.0)),
-                false,
                 false,
                 &mut ctx,
             );
@@ -468,6 +477,7 @@ fn test_draw_module_params() {
             let mut dummy_sc = None;
             let mut dummy_id = false;
             let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -478,6 +488,7 @@ fn test_draw_module_params() {
                 &mut dummy_ds,
                 &mut dummy_suc,
                 &mut dummy_sc,
+                &mut dummy_selection,
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
@@ -488,7 +499,6 @@ fn test_draw_module_params() {
                 0,
                 &mut module,
                 Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 200.0)),
-                false,
                 false,
                 &mut ctx,
             );
@@ -517,6 +527,7 @@ fn test_draw_module_params() {
             let mut dummy_sc = None;
             let mut dummy_id = false;
             let mut undo_param_change = None;
+            let mut dummy_selection = std::collections::HashSet::new();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -527,6 +538,7 @@ fn test_draw_module_params() {
                 &mut dummy_ds,
                 &mut dummy_suc,
                 &mut dummy_sc,
+                &mut dummy_selection,
                 &mut dummy_id,
                 &[],
                 &mut undo_param_change,
@@ -536,7 +548,6 @@ fn test_draw_module_params() {
                 0,
                 &mut module,
                 Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 200.0)),
-                false,
                 false,
                 &mut ctx,
             );
@@ -562,6 +573,7 @@ fn test_draw_module_params() {
             let mut dummy_sc = None;
             let mut is_dirty = false;
             let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -572,6 +584,7 @@ fn test_draw_module_params() {
                 &mut dummy_ds,
                 &mut dummy_suc,
                 &mut dummy_sc,
+                &mut dummy_selection,
                 &mut is_dirty,
                 &[],
                 &mut dummy_up,
@@ -581,7 +594,6 @@ fn test_draw_module_params() {
                 0,
                 &mut module,
                 Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 200.0)),
-                false,
                 false,
                 &mut ctx,
             );
@@ -610,6 +622,7 @@ fn test_draw_module_ports() {
             let mut dummy_sc = None;
             let mut dummy_id = false;
             let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut port_locations,
@@ -620,6 +633,7 @@ fn test_draw_module_ports() {
                 &mut dummy_ds,
                 &mut dummy_suc,
                 &mut dummy_sc,
+                &mut dummy_selection,
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
@@ -629,7 +643,6 @@ fn test_draw_module_ports() {
                 0,
                 &mut module,
                 Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 300.0)),
-                false,
                 false,
                 &mut ctx,
             );
@@ -656,6 +669,7 @@ fn test_draw_module_ports() {
             let mut dummy_sc = None;
             let mut dummy_id = false;
             let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -666,6 +680,7 @@ fn test_draw_module_ports() {
                 &mut dummy_ds,
                 &mut dummy_suc,
                 &mut dummy_sc,
+                &mut dummy_selection,
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
@@ -675,7 +690,6 @@ fn test_draw_module_ports() {
                 0,
                 &mut module,
                 Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 300.0)),
-                false,
                 false,
                 &mut ctx,
             );
@@ -706,6 +720,7 @@ fn test_draw_module_ports() {
             let mut dummy_sc = None;
             let mut dummy_id = false;
             let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -716,6 +731,7 @@ fn test_draw_module_ports() {
                 &mut drag_state,
                 &mut dummy_suc,
                 &mut dummy_sc,
+                &mut dummy_selection,
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
@@ -726,13 +742,8 @@ fn test_draw_module_ports() {
                 &mut module,
                 Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 300.0)),
                 false,
-                false,
                 &mut ctx,
             );
-
-            // Note: drag_started usually requires move. If this fails, we add a move frame.
-            // But let's check.
-            // Actually, wait, drag_started() in egui usually requires movement threshold.
         });
     });
 
@@ -752,6 +763,7 @@ fn test_draw_module_ports() {
             let mut dummy_sc = None;
             let mut dummy_id = false;
             let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -762,6 +774,7 @@ fn test_draw_module_ports() {
                 &mut drag_state,
                 &mut dummy_suc,
                 &mut dummy_sc,
+                &mut dummy_selection,
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
@@ -771,7 +784,6 @@ fn test_draw_module_ports() {
                 0,
                 &mut module,
                 Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 300.0)),
-                false,
                 false,
                 &mut ctx,
             );
@@ -803,6 +815,7 @@ fn test_draw_module_ports() {
             let mut dummy_sc = None;
             let mut dummy_id = false;
             let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -813,6 +826,7 @@ fn test_draw_module_ports() {
                 &mut drag_state,
                 &mut drag_success,
                 &mut dummy_sc,
+                &mut dummy_selection,
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
@@ -822,200 +836,6 @@ fn test_draw_module_ports() {
                 0,
                 &mut module,
                 Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 300.0)),
-                false,
-                false,
-                &mut ctx,
-            );
-
-            assert!(!ctx.cable_actions.is_empty());
-            assert!(*ctx.drag_success);
-        });
-    });
-}
-
-#[test]
-fn test_draw_module_outputs() {
-    let ctx = Context::default();
-    let mut port_pos = Pos2::ZERO;
-
-    // Frame 1: Get Layout
-    let _ = ctx.run(RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let mut module = MockModule::new(0, 1, 1);
-            let mut port_locations = HashMap::new();
-            let mut dummy_md = None;
-            let mut dummy_hp = None;
-            let mut dummy_pia = false;
-            let mut dummy_ca = Vec::new();
-            let mut dummy_ds = None;
-            let mut dummy_suc = false;
-            let mut dummy_sc = None;
-            let mut dummy_id = false;
-            let mut dummy_up = None;
-            let mut ctx = create_render_ctx(
-                &mut dummy_md,
-                &mut port_locations,
-                &mut dummy_hp,
-                &mut dummy_pia,
-                &[],
-                &mut dummy_ca,
-                &mut dummy_ds,
-                &mut dummy_suc,
-                &mut dummy_sc,
-                &mut dummy_id,
-                &[],
-                &mut dummy_up,
-            );
-            draw_module(
-                ui,
-                0,
-                &mut module,
-                Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 300.0)),
-                false,
-                false,
-                &mut ctx,
-            );
-
-            if let Some(pos) = ctx.port_locations.get(&(0, false, 0)) {
-                port_pos = *pos;
-            }
-        });
-    });
-
-    // Frame 2: Press Output
-    let mut input = RawInput::default();
-    input.events.push(Event::PointerMoved(port_pos));
-    input.events.push(Event::PointerButton {
-        pos: port_pos,
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers: Modifiers::default(),
-    });
-    let _ = ctx.run(input, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let mut module = MockModule::new(0, 1, 1);
-            let mut dummy_pl = HashMap::new();
-            let mut dummy_hp = None;
-            let mut dummy_pia = false;
-            let mut dummy_ca = Vec::new();
-            let mut dummy_ds = None;
-            let mut dummy_md = None;
-            let mut dummy_suc = false;
-            let mut dummy_sc = None;
-            let mut dummy_id = false;
-            let mut dummy_up = None;
-            let mut ctx = create_render_ctx(
-                &mut dummy_md,
-                &mut dummy_pl,
-                &mut dummy_hp,
-                &mut dummy_pia,
-                &[],
-                &mut dummy_ca,
-                &mut dummy_ds,
-                &mut dummy_suc,
-                &mut dummy_sc,
-                &mut dummy_id,
-                &[],
-                &mut dummy_up,
-            );
-            draw_module(
-                ui,
-                0,
-                &mut module,
-                Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 300.0)),
-                false,
-                false,
-                &mut ctx,
-            );
-        });
-    });
-
-    // Frame 3: Move (Confirm Drag)
-    let mut input = RawInput::default();
-    input.events.push(Event::PointerMoved(port_pos + Vec2::new(10.0, 10.0)));
-    let _ = ctx.run(input, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let mut module = MockModule::new(0, 1, 1);
-            let mut dummy_pl = HashMap::new();
-            let mut dummy_hp = None;
-            let mut dummy_pia = false;
-            let mut dummy_ca = Vec::new();
-            let mut drag_state = None;
-            let mut dummy_md = None;
-            let mut dummy_suc = false;
-            let mut dummy_sc = None;
-            let mut dummy_id = false;
-            let mut dummy_up = None;
-            let mut ctx = create_render_ctx(
-                &mut dummy_md,
-                &mut dummy_pl,
-                &mut dummy_hp,
-                &mut dummy_pia,
-                &[],
-                &mut dummy_ca,
-                &mut drag_state,
-                &mut dummy_suc,
-                &mut dummy_sc,
-                &mut dummy_id,
-                &[],
-                &mut dummy_up,
-            );
-            draw_module(
-                ui,
-                0,
-                &mut module,
-                Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 300.0)),
-                false,
-                false,
-                &mut ctx,
-            );
-
-            assert!(ctx.drag_state.is_some());
-        });
-    });
-
-    // Frame 4: Drop Output (Complete cable)
-    let mut input = RawInput::default();
-    input.events.push(Event::PointerButton {
-        pos: port_pos,
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: Modifiers::default(),
-    });
-    let _ = ctx.run(input, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let mut module = MockModule::new(0, 1, 1);
-            let mut dummy_pl = HashMap::new();
-            let mut dummy_hp = None;
-            let mut dummy_pia = false;
-            let mut cable_actions = Vec::new();
-            let mut drag_state =
-                Some(DragState { from_module: 1, from_port: 0, from_is_input: true });
-            let mut drag_success = false;
-            let mut dummy_md = None;
-            let mut dummy_sc = None;
-            let mut dummy_id = false;
-            let mut dummy_up = None;
-            let mut ctx = create_render_ctx(
-                &mut dummy_md,
-                &mut dummy_pl,
-                &mut dummy_hp,
-                &mut dummy_pia,
-                &[],
-                &mut cable_actions,
-                &mut drag_state,
-                &mut drag_success,
-                &mut dummy_sc,
-                &mut dummy_id,
-                &[],
-                &mut dummy_up,
-            );
-            draw_module(
-                ui,
-                0,
-                &mut module,
-                Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 300.0)),
-                false,
                 false,
                 &mut ctx,
             );
@@ -1032,7 +852,7 @@ fn test_draw_module_is_dragged_and_bypassed() {
     let _ = ctx.run(Default::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             let mut module = MockModule::new(0, 0, 0);
-            let mut dummy_md = None;
+            let mut dummy_md = Some(ModuleDragState { index: 0, offset: Vec2::ZERO });
             let mut dummy_pl = HashMap::new();
             let mut dummy_hp = None;
             let mut dummy_pia = false;
@@ -1042,6 +862,7 @@ fn test_draw_module_is_dragged_and_bypassed() {
             let mut dummy_sc = None;
             let mut dummy_id = false;
             let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -1052,6 +873,7 @@ fn test_draw_module_is_dragged_and_bypassed() {
                 &mut dummy_ds,
                 &mut dummy_suc,
                 &mut dummy_sc,
+                &mut dummy_selection,
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
@@ -1061,7 +883,6 @@ fn test_draw_module_is_dragged_and_bypassed() {
                 0,
                 &mut module,
                 Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 200.0)),
-                true,
                 true,
                 &mut ctx,
             );

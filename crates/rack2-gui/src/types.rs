@@ -32,6 +32,7 @@ pub struct RenderContext<'a> {
     pub drag_state: &'a mut Option<DragState>,
     pub drag_success: &'a mut bool,
     pub selected_cable: &'a mut Option<usize>,
+    pub selected_modules: &'a mut std::collections::HashSet<usize>,
     pub is_dirty: &'a mut bool,
     pub visual_positions: &'a [(usize, usize)], // (row, hp)
     pub undo_param_change: &'a mut Option<(usize, usize, f32)>, // (mod_idx, param_idx, old_val)

@@ -6,7 +6,11 @@ use crate::settings_manager::AppSettings;
 use crate::types::{CableAction, DragState, ModuleDragState, RenderContext};
 use eframe::egui::{self, Key, Pos2};
 use rack2_engine::Engine;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+#[cfg(test)]
+#[path = "rack_workspace.test.rs"]
+mod tests;
 
 pub struct RackWorkspace {
     pub zoom: f32,
@@ -17,6 +21,7 @@ pub struct RackWorkspace {
     pub port_interaction_active: bool,
     pub cable_hovered: bool,
     pub selection_drag_start: Option<Pos2>,
+    pub selection_start_modules: Option<HashSet<usize>>,
     pub grid_start_pos: Option<Pos2>,
     pub pending_zoom_to_fit: bool,
 }
@@ -32,6 +37,7 @@ impl Default for RackWorkspace {
             port_interaction_active: false,
             cable_hovered: false,
             selection_drag_start: None,
+            selection_start_modules: None,
             grid_start_pos: None,
             pending_zoom_to_fit: false,
         }
@@ -81,8 +87,8 @@ impl RackWorkspace {
         settings: &AppSettings,
     ) {
         let mut engine_guard = engine; // It's already a mutable reference, so we can use it directly? No, engine is passed as &mut Engine.
-        // Wait, app.rs uses engine.lock().unwrap().
-        // I will pass &mut Engine to show().
+                                       // Wait, app.rs uses engine.lock().unwrap().
+                                       // I will pass &mut Engine to show().
 
         self.hovered_port = None;
         self.port_interaction_active = false;
@@ -137,9 +143,7 @@ impl RackWorkspace {
 
         egui::ScrollArea::both()
             .enable_scrolling(
-                !ui.input(|i| i.modifiers.ctrl)
-                    && self.drag_state.is_none()
-                    && !self.cable_hovered,
+                !ui.input(|i| i.modifiers.ctrl) && self.drag_state.is_none() && !self.cable_hovered,
             )
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .show(ui, |ui| {
@@ -166,10 +170,7 @@ impl RackWorkspace {
                     let rect_min = start_pos
                         + egui::vec2(min_hp as f32 * hp_width, min_row as f32 * row_height);
                     let rect_max = start_pos
-                        + egui::vec2(
-                            max_hp_end as f32 * hp_width,
-                            max_row_end as f32 * row_height,
-                        );
+                        + egui::vec2(max_hp_end as f32 * hp_width, max_row_end as f32 * row_height);
                     ui.scroll_to_rect(
                         egui::Rect::from_min_max(rect_min, rect_max),
                         Some(egui::Align::Center),
@@ -191,59 +192,59 @@ impl RackWorkspace {
 
                 let mut undo_param_change = None;
 
-                let mut ctx = RenderContext {
-                    zoom: self.zoom,
-                    module_drag: &mut self.module_drag,
-                    port_locations: &mut port_locations,
-                    hovered_port: &mut self.hovered_port,
-                    port_interaction_active: &mut self.port_interaction_active,
-                    cables_snapshot: &cables_snapshot,
-                    cable_actions: &mut cable_actions,
-                    drag_state: &mut self.drag_state,
-                    drag_success: &mut self.drag_success,
-                    selected_cable: &mut selection_manager.selected_cable,
-                    is_dirty: &mut project_manager.is_dirty,
-                    visual_positions: &visual_positions,
-                    undo_param_change: &mut undo_param_change,
-                    show_tooltips: settings.show_tooltips,
-                };
-
                 let mut any_module_hovered = false;
+                {
+                    let mut ctx = RenderContext {
+                        zoom: self.zoom,
+                        module_drag: &mut self.module_drag,
+                        port_locations: &mut port_locations,
+                        hovered_port: &mut self.hovered_port,
+                        port_interaction_active: &mut self.port_interaction_active,
+                        cables_snapshot: &cables_snapshot,
+                        cable_actions: &mut cable_actions,
+                        drag_state: &mut self.drag_state,
+                        drag_success: &mut self.drag_success,
+                        selected_cable: &mut selection_manager.selected_cable,
+                        selected_modules: &mut selection_manager.selected_modules,
+                        is_dirty: &mut project_manager.is_dirty,
+                        visual_positions: &visual_positions,
+                        undo_param_change: &mut undo_param_change,
+                        show_tooltips: settings.show_tooltips,
+                    };
 
-                for (i, module) in engine_guard.modules_mut().iter_mut().enumerate() {
-                    if let Some(&(row, hp)) = visual_positions.get(i) {
-                        let pos = if let Some(drag) = ctx.module_drag.as_ref() {
-                            if drag.index == i {
-                                Self::calculate_snapped_pos(
-                                    start_pos,
-                                    ui.input(|i| i.pointer.hover_pos().unwrap_or(start_pos)),
-                                    drag.offset,
-                                    hp_width,
-                                    row_height,
-                                )
+                    for (i, module) in engine_guard.modules_mut().iter_mut().enumerate() {
+                        if let Some(&(row, hp)) = visual_positions.get(i) {
+                            let pos = if let Some(drag) = ctx.module_drag.as_ref() {
+                                if drag.index == i {
+                                    Self::calculate_snapped_pos(
+                                        start_pos,
+                                        ui.input(|i| i.pointer.hover_pos().unwrap_or(start_pos)),
+                                        drag.offset,
+                                        hp_width,
+                                        row_height,
+                                    )
+                                } else {
+                                    start_pos
+                                        + egui::vec2(hp as f32 * hp_width, row as f32 * row_height)
+                                }
                             } else {
                                 start_pos
                                     + egui::vec2(hp as f32 * hp_width, row as f32 * row_height)
-                            }
-                        } else {
-                            start_pos
-                                + egui::vec2(hp as f32 * hp_width, row as f32 * row_height)
-                        };
+                            };
 
-                        let rect = egui::Rect::from_min_size(
-                            pos,
-                            egui::vec2(module.hp() as f32 * hp_width, row_height),
-                        );
+                            let rect = egui::Rect::from_min_size(
+                                pos,
+                                egui::vec2(module.hp() as f32 * hp_width, row_height),
+                            );
 
-                        if let Some(pointer_pos) = ui.input(|i| i.pointer.hover_pos()) {
-                            if rect.contains(pointer_pos) {
-                                any_module_hovered = true;
+                            if let Some(pointer_pos) = ui.input(|i| i.pointer.hover_pos()) {
+                                if rect.contains(pointer_pos) {
+                                    any_module_hovered = true;
+                                }
                             }
+
+                            draw_module(ui, i, module.as_mut(), rect, false, &mut ctx);
                         }
-
-                        let is_dragged = ctx.module_drag.as_ref().is_some_and(|d| d.index == i);
-
-                        draw_module(ui, i, module.as_mut(), rect, is_dragged, false, &mut ctx);
                     }
                 }
 
@@ -372,8 +373,12 @@ impl RackWorkspace {
                     && !any_module_hovered
                 {
                     self.selection_drag_start = ui.input(|i| i.pointer.hover_pos());
-                    if !ui.input(|i| i.modifiers.shift) {
+                    if ui.input(|i| i.modifiers.shift) {
+                        self.selection_start_modules =
+                            Some(selection_manager.selected_modules.clone());
+                    } else {
                         selection_manager.selected_modules.clear();
+                        self.selection_start_modules = Some(HashSet::new());
                     }
                 }
 
@@ -388,43 +393,54 @@ impl RackWorkspace {
                         ui.painter().rect_stroke(
                             rect,
                             0.0,
-                            egui::Stroke::new(1.0, egui::Color32::WHITE),
+                            egui::Stroke::new(
+                                2.0,
+                                egui::Color32::from_rgba_premultiplied(255, 0, 0, 160),
+                            ),
                         );
                         ui.painter().rect_filled(
                             rect,
                             0.0,
-                            egui::Color32::from_rgba_premultiplied(255, 255, 255, 20),
+                            egui::Color32::from_rgba_premultiplied(255, 0, 0, 24),
                         );
 
-                        if ui.input(|i| i.pointer.primary_released()) {
-                            // Commit selection
-                            self.selection_drag_start = None;
+                        // Live Selection Update
+                        let mut new_selection = if let Some(initial) = &self.selection_start_modules
+                        {
+                            initial.clone()
+                        } else {
+                            HashSet::new()
+                        };
 
-                            // Find modules in rect
-                            for (i, (row, hp)) in visual_positions.iter().enumerate() {
-                                if i >= engine_guard.modules().len() {
-                                    break;
-                                }
-                                let w = engine_guard.modules()[i].hp();
-                                let pos = start_pos
-                                    + egui::vec2(
-                                        *hp as f32 * hp_width,
-                                        *row as f32 * row_height,
-                                    );
-                                let mod_rect = egui::Rect::from_min_size(
-                                    pos,
-                                    egui::vec2(w as f32 * hp_width, row_height),
-                                );
-
-                                if rect.intersects(mod_rect) {
-                                    selection_manager.selected_modules.insert(i);
-                                }
+                        // Find modules in rect
+                        for (i, (row, hp)) in visual_positions.iter().enumerate() {
+                            if i >= engine_guard.modules().len() {
+                                break;
                             }
+                            let w = engine_guard.modules()[i].hp();
+                            let pos = start_pos
+                                + egui::vec2(*hp as f32 * hp_width, *row as f32 * row_height);
+                            let mod_rect = egui::Rect::from_min_size(
+                                pos,
+                                egui::vec2(w as f32 * hp_width, row_height),
+                            );
+
+                            if rect.intersects(mod_rect) {
+                                new_selection.insert(i);
+                            }
+                        }
+                        selection_manager.selected_modules = new_selection;
+
+                        if ui.input(|i| i.pointer.primary_released()) {
+                            // Commit selection (already done live)
+                            self.selection_drag_start = None;
+                            self.selection_start_modules = None;
                         }
                     } else {
                         // Pointer left window? Cancel?
                         if ui.input(|i| i.pointer.primary_released()) {
                             self.selection_drag_start = None;
+                            self.selection_start_modules = None;
                         }
                     }
                 }

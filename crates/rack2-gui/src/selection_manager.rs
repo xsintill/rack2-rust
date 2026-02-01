@@ -5,18 +5,10 @@ use rack2_engine::Engine;
 use rand::Rng;
 use std::collections::{HashMap, HashSet};
 
+#[derive(Default)]
 pub struct SelectionManager {
     pub selected_modules: HashSet<usize>,
     pub selected_cable: Option<usize>,
-}
-
-impl Default for SelectionManager {
-    fn default() -> Self {
-        Self {
-            selected_modules: HashSet::new(),
-            selected_cable: None,
-        }
-    }
 }
 
 impl SelectionManager {
@@ -67,10 +59,7 @@ impl SelectionManager {
             cables,
         };
 
-        match serde_json::to_string(&clipboard_patch) {
-            Ok(json) => Some(json),
-            Err(_) => None,
-        }
+        serde_json::to_string(&clipboard_patch).ok()
     }
 
     pub fn paste_from_text(
