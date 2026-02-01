@@ -30,19 +30,6 @@ pub fn draw_module(
     ui.painter().rect_filled(rect, 3.0, Color32::from_rgb(40, 40, 40));
     ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, Color32::from_gray(80)));
 
-    if is_bypassed {
-        ui.painter().rect_filled(rect, 3.0, Color32::from_rgba_premultiplied(0, 0, 0, 150));
-    }
-
-    if is_selected {
-        ui.painter().rect_filled(rect, 3.0, Color32::from_rgba_premultiplied(255, 0, 0, 160));
-        ui.painter().rect_stroke(
-            rect,
-            3.0,
-            Stroke::new(2.0, Color32::from_rgba_premultiplied(255, 0, 0, 160)),
-        );
-    }
-
     ui.push_id(i, |ui| {
         ui.vertical(|ui| {
             ui.add_space(4.0 * ctx.zoom);
@@ -409,4 +396,17 @@ pub fn draw_module(
             ui.add_space(4.0);
         });
     });
+
+    if is_bypassed {
+        ui.painter().rect_filled(rect, 3.0, Color32::from_rgba_premultiplied(0, 0, 0, 150));
+    }
+
+    if is_selected {
+        ui.painter().rect_filled(rect, 3.0, Color32::from_rgba_premultiplied(255, 0, 0, 80));
+        ui.painter().rect_stroke(
+            rect,
+            3.0,
+            Stroke::new(2.0, Color32::from_rgba_premultiplied(255, 0, 0, 255)),
+        );
+    }
 }

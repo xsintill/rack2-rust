@@ -506,8 +506,7 @@ fn test_draw_module_params() {
     });
 
     // Frame 2: Press (Start Drag)
-    let mut input = RawInput::default();
-    input.modifiers = Modifiers::SHIFT; // Ensure global modifiers are set for ui.input()
+    let mut input = RawInput { modifiers: Modifiers::SHIFT, ..Default::default() };
     input.events.push(Event::PointerButton {
         pos: Pos2::new(50.0, 75.0),
         button: PointerButton::Primary,
@@ -886,6 +885,52 @@ fn test_draw_module_is_dragged_and_bypassed() {
                 true,
                 &mut ctx,
             );
+        });
+    });
+}
+
+#[test]
+fn test_draw_module_selected_overlay() {
+    let ctx = Context::default();
+    let _ = ctx.run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let mut module = MockModule::new(0, 0, 0);
+            let mut dummy_md = None;
+            let mut dummy_pl = HashMap::new();
+            let mut dummy_hp = None;
+            let mut dummy_pia = false;
+            let mut dummy_ca = Vec::new();
+            let mut dummy_ds = None;
+            let mut dummy_suc = false;
+            let mut dummy_sc = None;
+            let mut dummy_id = false;
+            let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
+            dummy_selection.insert(0);
+            let mut ctx = create_render_ctx(
+                &mut dummy_md,
+                &mut dummy_pl,
+                &mut dummy_hp,
+                &mut dummy_pia,
+                &[],
+                &mut dummy_ca,
+                &mut dummy_ds,
+                &mut dummy_suc,
+                &mut dummy_sc,
+                &mut dummy_selection,
+                &mut dummy_id,
+                &[],
+                &mut dummy_up,
+            );
+            draw_module(
+                ui,
+                0,
+                &mut module,
+                Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 200.0)),
+                false,
+                &mut ctx,
+            );
+            assert!(ctx.selected_modules.contains(&0));
         });
     });
 }

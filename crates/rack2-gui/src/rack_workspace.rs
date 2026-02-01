@@ -395,13 +395,13 @@ impl RackWorkspace {
                             0.0,
                             egui::Stroke::new(
                                 2.0,
-                                egui::Color32::from_rgba_premultiplied(255, 0, 0, 160),
+                                egui::Color32::from_rgba_premultiplied(255, 0, 0, 255),
                             ),
                         );
                         ui.painter().rect_filled(
                             rect,
                             0.0,
-                            egui::Color32::from_rgba_premultiplied(255, 0, 0, 24),
+                            egui::Color32::from_rgba_premultiplied(255, 0, 0, 48),
                         );
 
                         // Live Selection Update

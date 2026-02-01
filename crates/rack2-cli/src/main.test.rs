@@ -23,7 +23,9 @@ fn with_temp_cwd<F: FnOnce()>(f: F) {
 
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
 
-    env::set_current_dir(original_dir).unwrap();
+    if let Err(e) = env::set_current_dir(&original_dir) {
+        eprintln!("Failed to restore current dir to {:?}: {}", original_dir, e);
+    }
     let _ = fs::remove_dir_all(&dir);
 
     if let Err(e) = result {
