@@ -272,6 +272,12 @@ fn test_view_menu_interactions() {
 
     // Test Double click to reset (GuiTester needs double click support or we simulate 2 clicks?)
     // Tester doesn't support double click explicitly, but let's leave it.
+
+    // Test Cable Tension label update
+    // Menu is already open from previous step
+    assert!(tester.exists(&mut app, "Cable tension: 50%"));
+    app.settings.cable_tension = 0.8;
+    assert!(tester.exists(&mut app, "Cable tension: 80%"));
 }
 
 #[test]
@@ -373,7 +379,7 @@ fn test_sliders_presence() {
     let mut tester = GuiTester::new();
     assert!(tester.click(&mut app, "View"));
     assert!(tester.exists(&mut app, "Cable opacity"));
-    assert!(tester.exists(&mut app, "Cable tension: 74.4%"));
+    assert!(tester.exists(&mut app, "Cable tension: 50%"));
     assert!(tester.exists(&mut app, "Room brightness: 100%"));
     assert!(tester.exists(&mut app, "Light bloom: 24.2%"));
     assert!(tester.exists(&mut app, "Mouse wheel knob sensitivity: 1"));

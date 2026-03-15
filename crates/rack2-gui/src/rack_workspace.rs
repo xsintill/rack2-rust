@@ -429,8 +429,11 @@ impl RackWorkspace {
                         }
 
                         // Draw Plugs
-                        let slump = (p1.to_vec2() + p2.to_vec2()) / 2.0
-                            + egui::vec2(0.0, 100.0 * self.zoom + p1.distance(p2) * 0.2);
+                        let dist = p1.distance(p2);
+                        let slump_sag =
+                            (1.0 - settings.cable_tension) * (150.0 * self.zoom + 0.5 * dist);
+                        let slump =
+                            (p1.to_vec2() + p2.to_vec2()) / 2.0 + egui::vec2(0.0, slump_sag);
 
                         let angle1 = (slump - p1.to_vec2()).angle();
                         let angle2 = (slump - p2.to_vec2()).angle();
@@ -453,7 +456,9 @@ impl RackWorkspace {
 
                         // Then apply some gravity/sag effect to the control points
                         // This mixes the directional flow with the natural cable sag
-                        let sag = egui::vec2(0.0, 30.0 * self.zoom);
+                        let sag_amount =
+                            (1.0 - settings.cable_tension) * (50.0 * self.zoom + 0.2 * dist);
+                        let sag = egui::vec2(0.0, sag_amount);
                         let p1_control = p1_control + sag;
                         let p2_control = p2_control + sag;
 
@@ -521,8 +526,11 @@ impl RackWorkspace {
 
                         if let Some(&p1) = from_pos {
                             let p2 = pointer_pos;
-                            let slump = (p1.to_vec2() + p2.to_vec2()) / 2.0
-                                + egui::vec2(0.0, 100.0 * self.zoom + p1.distance(p2) * 0.2);
+                            let dist = p1.distance(p2);
+                            let slump_sag =
+                                (1.0 - settings.cable_tension) * (150.0 * self.zoom + 0.5 * dist);
+                            let slump =
+                                (p1.to_vec2() + p2.to_vec2()) / 2.0 + egui::vec2(0.0, slump_sag);
 
                             let angle1 = (slump - p1.to_vec2()).angle();
                             let angle2 = (slump - p2.to_vec2()).angle();
@@ -540,7 +548,9 @@ impl RackWorkspace {
                             let p2_control =
                                 cable_end + egui::vec2(angle2.cos(), angle2.sin()) * cp_len;
 
-                            let sag = egui::vec2(0.0, 30.0 * self.zoom);
+                            let sag_amount =
+                                (1.0 - settings.cable_tension) * (50.0 * self.zoom + 0.2 * dist);
+                            let sag = egui::vec2(0.0, sag_amount);
                             let p1_control = p1_control + sag;
                             let p2_control = p2_control + sag;
 

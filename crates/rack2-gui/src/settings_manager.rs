@@ -16,9 +16,15 @@ pub struct AppSettings {
     pub show_tooltips: bool,
     #[serde(default = "default_cable_opacity")]
     pub cable_opacity: f32,
+    #[serde(default = "default_cable_tension")]
+    pub cable_tension: f32,
 }
 
 fn default_cable_opacity() -> f32 {
+    0.5
+}
+
+fn default_cable_tension() -> f32 {
     0.5
 }
 
@@ -43,6 +49,7 @@ impl Default for AppSettings {
             ui_theme: "dark".to_string(),
             show_tooltips: true,
             cable_opacity: 0.5,
+            cable_tension: 0.5,
         }
     }
 }
