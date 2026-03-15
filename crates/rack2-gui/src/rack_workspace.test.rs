@@ -2,7 +2,6 @@
 fn test_workspace_selection_modifier() {
     use crate::test_utils::{create_test_app, GuiTester};
     use eframe::egui::Pos2;
-    use std::collections::HashSet;
 
     let mut app = create_test_app();
     let mut tester = GuiTester::new();
@@ -101,4 +100,54 @@ fn test_workspace_context_menu() {
         ctx.begin_frame(input);
         app.update_ui(ctx);
     });
+}
+
+#[test]
+fn test_rack_workspace_helpers() {
+    use crate::constants::{HP_WIDTH, ROW_HEIGHT};
+    use crate::rack_workspace::RackWorkspace;
+    use eframe::egui::{Pos2, Vec2};
+
+    let start_pos = Pos2::new(10.0, 10.0);
+    let curr_pos = Pos2::new(100.0, 100.0);
+    let offset = Vec2::new(0.0, 0.0);
+
+    // Test calculate_grid_pos
+    let (row, hp) =
+        RackWorkspace::calculate_grid_pos(start_pos, curr_pos, offset, HP_WIDTH, ROW_HEIGHT);
+    // (100-10)/15 = 6.0, (100-10)/380 = 0.23 -> 0
+    assert_eq!(hp, 6);
+    assert_eq!(row, 0);
+
+    // Test calculate_snapped_pos
+    let snapped =
+        RackWorkspace::calculate_snapped_pos(start_pos, curr_pos, offset, HP_WIDTH, ROW_HEIGHT);
+    // Should be start_pos + (6 * 15, 0 * 380) = (10+90, 10+0) = (100, 10)
+    assert_eq!(snapped, Pos2::new(100.0, 10.0));
+}
+
+#[test]
+fn test_zoom_to_fit() {
+    use crate::test_utils::{create_test_app, GuiTester};
+    let mut app = create_test_app();
+    let mut tester = GuiTester::new();
+
+    // Add modules far apart
+    {
+        let mut engine = app.engine.lock().unwrap();
+        engine.register_module(rack2_loader::create_module("Gain").unwrap());
+        engine.set_module_position(0, 0, 0);
+        engine.register_module(rack2_loader::create_module("Gain").unwrap());
+        engine.set_module_position(1, 10, 100); // Far away
+    }
+
+    app.workspace.pending_zoom_to_fit = true;
+    let initial_zoom = app.workspace.zoom;
+
+    tester.run_frame(&mut app, |ctx, app| {
+        app.update_ui(ctx);
+    });
+
+    // Zoom should have changed (likely decreased to fit)
+    assert_ne!(app.workspace.zoom, initial_zoom);
 }

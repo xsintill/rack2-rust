@@ -278,6 +278,7 @@ impl RackWorkspace {
                         visual_positions: &visual_positions,
                         undo_param_change: &mut undo_param_change,
                         show_tooltips: settings.show_tooltips,
+                        rack_brightness: settings.rack_brightness,
                     };
 
                     for (i, module) in engine_guard.modules_mut().iter_mut().enumerate() {
@@ -354,6 +355,17 @@ impl RackWorkspace {
                     self.module_drag = None;
                 }
 
+                // Helper to darken colors
+                let apply_brightness = |c: egui::Color32| -> egui::Color32 {
+                    let b = settings.rack_brightness;
+                    egui::Color32::from_rgba_unmultiplied(
+                        (c.r() as f32 * b) as u8,
+                        (c.g() as f32 * b) as u8,
+                        (c.b() as f32 * b) as u8,
+                        c.a(),
+                    )
+                };
+
                 // Draw Cables
                 let mut any_cable_hovered = false;
                 for (i, cable) in cables_snapshot.iter().enumerate() {
@@ -427,6 +439,10 @@ impl RackWorkspace {
                             cable_color = c;
                             width = 3.0 * self.zoom;
                         }
+
+                        // Apply brightness to cable and plug colors (even if selected/hovered)
+                        plug_color = apply_brightness(plug_color);
+                        cable_color = apply_brightness(cable_color);
 
                         // Draw Plugs
                         let dist = p1.distance(p2);
@@ -554,7 +570,8 @@ impl RackWorkspace {
                             let p1_control = p1_control + sag;
                             let p2_control = p2_control + sag;
 
-                            let color = egui::Color32::from_rgb(220, 60, 60);
+                            let mut color = egui::Color32::from_rgb(220, 60, 60);
+                            color = apply_brightness(color);
 
                             let cubic_bezier = egui::epaint::CubicBezierShape::from_points_stroke(
                                 [cable_start, p1_control, p2_control, cable_end],

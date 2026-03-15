@@ -15,6 +15,7 @@ fn test_settings_load_invalid() {
     let settings = AppSettings::load_from_path(&settings_path);
     // Should be default
     assert_eq!(settings.cable_opacity, 0.5);
+    assert_eq!(settings.rack_brightness, 1.0);
     
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
@@ -27,10 +28,13 @@ fn test_settings_save_and_load() {
     let _ = std::fs::create_dir_all(&temp_dir);
     let settings_path = temp_dir.join("settings.json");
     
-    let mut settings = AppSettings::default();
-    settings.cable_tension = 0.8;
-    settings.cable_opacity = 0.2;
-    settings.show_tooltips = false;
+    let settings = AppSettings {
+        cable_tension: 0.8,
+        cable_opacity: 0.2,
+        show_tooltips: false,
+        rack_brightness: 0.7,
+        ..Default::default()
+    };
     
     // Save
     settings.save(Some(&temp_dir));
@@ -40,6 +44,7 @@ fn test_settings_save_and_load() {
     assert_eq!(loaded.cable_tension, 0.8);
     assert_eq!(loaded.cable_opacity, 0.2);
     assert!(!loaded.show_tooltips);
+    assert_eq!(loaded.rack_brightness, 0.7);
     
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
@@ -85,4 +90,55 @@ fn test_settings_apply_theme() {
     AppSettings::apply_theme(&ctx, "hcdark");
     
     AppSettings::apply_theme(&ctx, "unknown");
+}
+
+#[test]
+fn test_settings_paths() {
+    use crate::settings_manager::AppSettings;
+    use std::path::PathBuf;
+    
+    // Test get_user_dir with override
+    let override_path = PathBuf::from("/tmp/override");
+    assert_eq!(AppSettings::get_user_dir(Some(&override_path)), Some(override_path.clone()));
+    
+    // Test get_settings_path with override
+    assert_eq!(AppSettings::get_settings_path(Some(&override_path)), Some(override_path.join("settings.json")));
+    
+    // Test default user dir (might be None in some envs, but usually Some)
+    // Just verify it doesn't panic
+    let _ = AppSettings::get_default_user_dir();
+    let _ = AppSettings::get_default_settings_path();
+}
+
+#[test]
+fn test_settings_load_default() {
+    use crate::settings_manager::AppSettings;
+    // Just execute load() to cover it
+    let _ = AppSettings::load();
+}
+
+#[test]
+fn test_settings_partial_load() {
+    use crate::settings_manager::AppSettings;
+    use std::io::Write;
+    
+    let temp_dir = std::env::temp_dir().join("rack2_test_settings_partial");
+    let _ = std::fs::create_dir_all(&temp_dir);
+    let settings_path = temp_dir.join("settings.json");
+    
+    {
+        let mut file = std::fs::File::create(&settings_path).unwrap();
+        // Only provide ui_scale, others should use defaults
+        writeln!(file, r#"{{"ui_scale": 2.0}}"#).unwrap();
+    }
+    
+    let settings = AppSettings::load_from_path(&settings_path);
+    assert_eq!(settings.ui_scale, 2.0);
+    // Defaults
+    assert_eq!(settings.cable_opacity, 0.5);
+    assert_eq!(settings.cable_tension, 0.5);
+    assert_eq!(settings.rack_brightness, 1.0);
+    assert!(settings.show_tooltips);
+    
+    let _ = std::fs::remove_dir_all(&temp_dir);
 }

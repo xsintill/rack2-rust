@@ -833,10 +833,52 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
                 egui::FontId::proportional(14.0),
                 egui::Color32::WHITE,
             );
-            ui.add(
-                egui::ProgressBar::new(1.0)
-                    .text(RichText::new("Room brightness: 100%").color(Color32::RED))
-                    .animate(false),
+            // Room brightness
+            let brightness = app.settings.rack_brightness;
+            let (rect, response) = ui.allocate_at_least(
+                egui::vec2(ui.available_width(), 20.0),
+                egui::Sense::click_and_drag(),
+            );
+
+            if response.double_clicked() {
+                app.settings.rack_brightness = 1.0;
+                app.settings.save(app.project_manager.user_dir_override.as_ref());
+            } else if response.dragged() {
+                let delta = response.drag_delta().x / rect.width();
+                let new_brightness = (brightness + delta).clamp(0.0, 1.0);
+                if (new_brightness - brightness).abs() > f32::EPSILON {
+                    app.settings.rack_brightness = new_brightness;
+                    app.settings.save(app.project_manager.user_dir_override.as_ref());
+                }
+            }
+
+            // Draw Background
+            ui.painter().rect(
+                rect,
+                egui::Rounding::same(3.0),
+                egui::Color32::from_gray(40),
+                egui::Stroke::NONE,
+            );
+
+            // Draw Fill
+            let fill_rect = egui::Rect::from_min_size(
+                rect.min,
+                egui::vec2(rect.width() * app.settings.rack_brightness, rect.height()),
+            );
+            ui.painter().rect(
+                fill_rect,
+                egui::Rounding::same(3.0),
+                egui::Color32::from_rgb(0, 100, 200),
+                egui::Stroke::NONE,
+            );
+
+            // Draw Text
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                format!("Room brightness: {:.0}%", app.settings.rack_brightness * 100.0),
+                egui::FontId::proportional(14.0),
+                egui::Color32::WHITE,
             );
             ui.add(
                 egui::ProgressBar::new(0.242)

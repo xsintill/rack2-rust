@@ -1,4 +1,3 @@
-#![cfg(test)]
 use crate::app::RackApp;
 use crate::menu::show_menu_bar;
 use crate::midi_manager::MidiManager;
@@ -10,7 +9,6 @@ use eframe::egui::{self, Pos2, Rect, Shape, Vec2, ViewportId, ViewportInfo};
 use eframe::epaint::ClippedShape;
 use rack2_core::{graph::Graph, patch::Patch};
 use rack2_engine::Engine;
-use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 pub fn create_test_app() -> RackApp {
@@ -37,6 +35,7 @@ pub fn create_test_app() -> RackApp {
             show_tooltips: true,
             cable_opacity: 0.5,
             cable_tension: 0.5,
+            rack_brightness: 1.0,
         },
         help_open: false,
         help_title: "".to_string(),
@@ -62,13 +61,14 @@ impl GuiTester {
     where
         F: FnMut(&egui::Context, &mut RackApp),
     {
-        let mut input = egui::RawInput::default();
-        input.focused = true;
-        input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1024.0, 768.0)));
+        let mut input = egui::RawInput {
+            focused: true,
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1024.0, 768.0))),
+            ..Default::default()
+        };
         input.events.push(egui::Event::PointerMoved(self.last_mouse_pos));
 
-        let mut viewport = ViewportInfo::default();
-        viewport.fullscreen = Some(self.fullscreen);
+        let viewport = ViewportInfo { fullscreen: Some(self.fullscreen), ..Default::default() };
         input.viewports.insert(ViewportId::ROOT, viewport);
 
         self.ctx.run(input, |ctx| {
@@ -112,8 +112,7 @@ impl GuiTester {
 
             let mut input = egui::RawInput::default();
             input.events.push(egui::Event::PointerMoved(center));
-            let mut viewport = ViewportInfo::default();
-            viewport.fullscreen = Some(self.fullscreen);
+            let viewport = ViewportInfo { fullscreen: Some(self.fullscreen), ..Default::default() };
             input.viewports.insert(ViewportId::ROOT, viewport);
 
             input.events.push(egui::Event::PointerButton {

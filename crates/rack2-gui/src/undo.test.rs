@@ -30,8 +30,7 @@ fn test_push_state() {
 
 #[test]
 fn test_max_history() {
-    let mut um = UndoManager::default();
-    um.max_history = 2;
+    let mut um = UndoManager { max_history: 2, ..Default::default() };
 
     um.push_state("state1".to_string(), "action1".to_string());
     um.push_state("state2".to_string(), "action2".to_string());

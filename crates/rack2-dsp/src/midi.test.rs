@@ -177,7 +177,7 @@ fn test_midi_coverage_completion() {
 
     // 5. MidiMessage traits (Clone, Copy, Debug)
     let msg = MidiMessage::NoteOn { note: 60, velocity: 100 };
-    let _msg_clone = msg.clone();
+    let _msg_clone = msg;
     let _msg_copy = msg; // Copy
     let debug_str = format!("{:?}", msg);
     assert!(debug_str.contains("NoteOn"));

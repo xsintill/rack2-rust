@@ -49,7 +49,7 @@ impl RackApp {
 
     pub fn load_patch(&mut self, path: PathBuf) {
         let mut engine = self.engine.lock().unwrap();
-        match self.project_manager.load_patch(path, &mut *engine, &mut self.settings) {
+        match self.project_manager.load_patch(path, &mut engine, &mut self.settings) {
             Ok(msg) => self.status_msg = msg,
             Err(msg) => self.status_msg = msg,
         }
@@ -57,7 +57,7 @@ impl RackApp {
 
     pub fn import_selection(&mut self, path: PathBuf) {
         let mut engine = self.engine.lock().unwrap();
-        match self.project_manager.import_selection(path, &mut *engine) {
+        match self.project_manager.import_selection(path, &mut engine) {
             Ok(msg) => self.status_msg = msg,
             Err(msg) => self.status_msg = msg,
         }
@@ -267,6 +267,10 @@ impl eframe::App for RackApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.update_ui(ctx);
     }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.settings.save(self.project_manager.user_dir_override.as_ref());
+    }
 }
 
 impl RackApp {
@@ -356,6 +360,57 @@ impl RackApp {
                 });
             self.error_open = open;
         }
+
+        // Apply Rack Brightness
+        // We re-apply the theme first to get the base colors, then apply the brightness modifier.
+        AppSettings::apply_theme(ctx, &self.settings.ui_theme);
+        let mut visuals = ctx.style().visuals.clone();
+        let brightness = self.settings.rack_brightness;
+
+        let apply_brightness = |c: Color32| -> Color32 {
+            Color32::from_rgb(
+                (c.r() as f32 * brightness) as u8,
+                (c.g() as f32 * brightness) as u8,
+                (c.b() as f32 * brightness) as u8,
+            )
+        };
+
+        visuals.panel_fill = apply_brightness(visuals.panel_fill);
+        visuals.window_fill = apply_brightness(visuals.window_fill);
+
+        // Darken widgets (sliders, buttons)
+        visuals.widgets.noninteractive.bg_fill =
+            apply_brightness(visuals.widgets.noninteractive.bg_fill);
+        visuals.widgets.noninteractive.bg_stroke.color =
+            apply_brightness(visuals.widgets.noninteractive.bg_stroke.color);
+        visuals.widgets.noninteractive.fg_stroke.color =
+            apply_brightness(visuals.widgets.noninteractive.fg_stroke.color);
+
+        visuals.widgets.inactive.bg_fill = apply_brightness(visuals.widgets.inactive.bg_fill);
+        visuals.widgets.inactive.bg_stroke.color =
+            apply_brightness(visuals.widgets.inactive.bg_stroke.color);
+        visuals.widgets.inactive.fg_stroke.color =
+            apply_brightness(visuals.widgets.inactive.fg_stroke.color);
+
+        visuals.widgets.hovered.bg_fill = apply_brightness(visuals.widgets.hovered.bg_fill);
+        visuals.widgets.hovered.bg_stroke.color =
+            apply_brightness(visuals.widgets.hovered.bg_stroke.color);
+        visuals.widgets.hovered.fg_stroke.color =
+            apply_brightness(visuals.widgets.hovered.fg_stroke.color);
+
+        visuals.widgets.active.bg_fill = apply_brightness(visuals.widgets.active.bg_fill);
+        visuals.widgets.active.bg_stroke.color =
+            apply_brightness(visuals.widgets.active.bg_stroke.color);
+        visuals.widgets.active.fg_stroke.color =
+            apply_brightness(visuals.widgets.active.fg_stroke.color);
+
+        visuals.widgets.open.bg_fill = apply_brightness(visuals.widgets.open.bg_fill);
+        visuals.widgets.open.bg_stroke.color =
+            apply_brightness(visuals.widgets.open.bg_stroke.color);
+        visuals.widgets.open.fg_stroke.color =
+            apply_brightness(visuals.widgets.open.fg_stroke.color);
+
+        ctx.set_visuals(visuals);
 
         egui::CentralPanel::default().show(ctx, |ui| {
             let mut engine = self.engine.lock().unwrap(); // Lock again for CentralPanel

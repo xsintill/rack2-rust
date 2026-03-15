@@ -3,7 +3,6 @@ use eframe::egui::{self, Pos2, ViewportId, ViewportInfo};
 use rack2_core::patch::Patch;
 use std::boxed::Box;
 
-use crate::settings_manager::AppSettings;
 use crate::test_utils::{create_test_app, GuiTester};
 
 #[test]
@@ -278,6 +277,18 @@ fn test_view_menu_interactions() {
     assert!(tester.exists(&mut app, "Cable tension: 50%"));
     app.settings.cable_tension = 0.8;
     assert!(tester.exists(&mut app, "Cable tension: 80%"));
+}
+
+#[test]
+fn test_view_menu_rack_brightness() {
+    let mut app = create_test_app();
+    let mut tester = GuiTester::new();
+    assert!(tester.click(&mut app, "View"));
+    assert!(tester.exists(&mut app, "Room brightness: 100%"));
+
+    // Simulate change
+    app.settings.rack_brightness = 0.5;
+    assert!(tester.exists(&mut app, "Room brightness: 50%"));
 }
 
 #[test]

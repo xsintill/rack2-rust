@@ -52,6 +52,7 @@ impl Module for MockModule {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn create_render_ctx<'a>(
     module_drag: &'a mut Option<ModuleDragState>,
     port_locations: &'a mut HashMap<(usize, bool, usize), Pos2>,
@@ -83,6 +84,7 @@ fn create_render_ctx<'a>(
         visual_positions,
         undo_param_change,
         show_tooltips: true,
+        rack_brightness: 1.0,
     }
 }
 

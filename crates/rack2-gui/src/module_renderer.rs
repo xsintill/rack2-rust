@@ -25,10 +25,20 @@ pub fn draw_module(
 
     let is_dragged = ctx.module_drag.as_ref().is_some_and(|d| d.index == i);
     let is_selected = ctx.selected_modules.contains(&i);
+    let b = ctx.rack_brightness;
+
+    // Helper to scale color by brightness
+    let scale_color = |c: Color32| -> Color32 {
+        Color32::from_rgb(
+            (c.r() as f32 * b) as u8,
+            (c.g() as f32 * b) as u8,
+            (c.b() as f32 * b) as u8,
+        )
+    };
 
     // Draw Module Background
-    ui.painter().rect_filled(rect, 3.0, Color32::from_rgb(40, 40, 40));
-    ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, Color32::from_gray(80)));
+    ui.painter().rect_filled(rect, 3.0, scale_color(Color32::from_rgb(40, 40, 40)));
+    ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, scale_color(Color32::from_gray(80))));
 
     ui.push_id(i, |ui| {
         ui.vertical(|ui| {
@@ -41,7 +51,7 @@ pub fn draw_module(
             );
 
             // Draw Header Background (optional, for visual feedback)
-            ui.painter().rect_filled(header_rect, 2.0, Color32::from_rgb(60, 60, 60));
+            ui.painter().rect_filled(header_rect, 2.0, scale_color(Color32::from_rgb(60, 60, 60)));
 
             // Draw Header Text
             ui.painter().text(
@@ -49,7 +59,7 @@ pub fn draw_module(
                 egui::Align2::CENTER_CENTER,
                 format!("{} [{}]", module.name(), i),
                 egui::FontId::proportional(16.0 * ctx.zoom),
-                Color32::WHITE,
+                scale_color(Color32::WHITE),
             );
 
             if header_resp.clicked() {
@@ -244,12 +254,15 @@ pub fn draw_module(
                                         ui.painter().circle_filled(
                                             rect.center(),
                                             8.0 * ctx.zoom,
-                                            Color32::from_gray(200),
+                                            scale_color(Color32::from_gray(200)),
                                         );
                                         ui.painter().circle_stroke(
                                             rect.center(),
                                             8.0 * ctx.zoom,
-                                            Stroke::new(1.0 * ctx.zoom, Color32::from_gray(100)),
+                                            Stroke::new(
+                                                1.0 * ctx.zoom,
+                                                scale_color(Color32::from_gray(100)),
+                                            ),
                                         );
 
                                         // Inner hole
@@ -275,7 +288,7 @@ pub fn draw_module(
 
                                                 Color32::from_rgb(r, g, b)
                                             } else {
-                                                Color32::from_rgb(10, 10, 10)
+                                                scale_color(Color32::from_rgb(10, 10, 10))
                                             }
                                         } else if is_connected {
                                             let val = module
@@ -290,7 +303,7 @@ pub fn draw_module(
 
                                             Color32::from_rgb(r, g, b)
                                         } else {
-                                            Color32::from_rgb(10, 10, 10)
+                                            scale_color(Color32::from_rgb(10, 10, 10))
                                         };
 
                                         ui.painter().circle_filled(
@@ -303,7 +316,7 @@ pub fn draw_module(
                                             5.0 * ctx.zoom,
                                             Stroke::new(
                                                 1.0 * ctx.zoom,
-                                                Color32::from_rgb(30, 30, 30),
+                                                scale_color(Color32::from_rgb(30, 30, 30)),
                                             ),
                                         );
 
@@ -435,12 +448,15 @@ pub fn draw_module(
                                         ui.painter().circle_filled(
                                             rect.center(),
                                             8.0 * ctx.zoom,
-                                            Color32::from_gray(200),
+                                            scale_color(Color32::from_gray(200)),
                                         );
                                         ui.painter().circle_stroke(
                                             rect.center(),
                                             8.0 * ctx.zoom,
-                                            Stroke::new(1.0 * ctx.zoom, Color32::from_gray(100)),
+                                            Stroke::new(
+                                                1.0 * ctx.zoom,
+                                                scale_color(Color32::from_gray(100)),
+                                            ),
                                         );
 
                                         let color = if let Some(drag) = ctx.drag_state {
@@ -458,7 +474,7 @@ pub fn draw_module(
                                                 let b = (0.0 + 100.0 * brightness) as u8;
                                                 Color32::from_rgb(r, g, b)
                                             } else {
-                                                Color32::from_rgb(10, 10, 10)
+                                                scale_color(Color32::from_rgb(10, 10, 10))
                                             }
                                         } else if is_connected {
                                             let val = module
@@ -472,7 +488,7 @@ pub fn draw_module(
                                             let b = (0.0 + 100.0 * brightness) as u8;
                                             Color32::from_rgb(r, g, b)
                                         } else {
-                                            Color32::from_rgb(10, 10, 10)
+                                            scale_color(Color32::from_rgb(10, 10, 10))
                                         };
 
                                         ui.painter().circle_filled(
@@ -485,7 +501,7 @@ pub fn draw_module(
                                             5.0 * ctx.zoom,
                                             Stroke::new(
                                                 1.0 * ctx.zoom,
-                                                Color32::from_rgb(30, 30, 30),
+                                                scale_color(Color32::from_rgb(30, 30, 30)),
                                             ),
                                         );
                                         ctx.port_locations.insert((i, false, p), rect.center());

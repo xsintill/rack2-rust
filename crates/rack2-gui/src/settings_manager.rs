@@ -5,8 +5,9 @@ use std::path::PathBuf;
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct AppSettings {
-    pub recent_files: Vec<PathBuf>,
     #[serde(default)]
+    pub recent_files: Vec<PathBuf>,
+    #[serde(default = "default_ui_scale")]
     pub ui_scale: f32,
     #[serde(default = "default_frame_rate")]
     pub frame_rate_limit: f32,
@@ -18,6 +19,8 @@ pub struct AppSettings {
     pub cable_opacity: f32,
     #[serde(default = "default_cable_tension")]
     pub cable_tension: f32,
+    #[serde(default = "default_rack_brightness")]
+    pub rack_brightness: f32,
 }
 
 fn default_cable_opacity() -> f32 {
@@ -26,6 +29,14 @@ fn default_cable_opacity() -> f32 {
 
 fn default_cable_tension() -> f32 {
     0.5
+}
+
+fn default_ui_scale() -> f32 {
+    1.0
+}
+
+fn default_rack_brightness() -> f32 {
+    1.0
 }
 
 fn default_show_tooltips() -> bool {
@@ -44,12 +55,13 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             recent_files: Vec::new(),
-            ui_scale: 0.0,
+            ui_scale: 1.0,
             frame_rate_limit: 60.0,
             ui_theme: "dark".to_string(),
             show_tooltips: true,
             cable_opacity: 0.5,
             cable_tension: 0.5,
+            rack_brightness: 1.0,
         }
     }
 }
