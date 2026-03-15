@@ -35,6 +35,7 @@ pub fn create_test_app() -> RackApp {
             frame_rate_limit: 60.0,
             ui_theme: "dark".to_string(),
             show_tooltips: true,
+            cable_opacity: 0.5,
         },
         help_open: false,
         help_title: "".to_string(),

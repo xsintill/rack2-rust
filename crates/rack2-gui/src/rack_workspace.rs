@@ -369,7 +369,13 @@ impl RackWorkspace {
                     ));
 
                     if let (Some(&p1), Some(&p2)) = (from_pos, to_pos) {
-                        let mut color = egui::Color32::from_rgb(220, 60, 60); // Red as default cable color
+                        // Calculate base colors with opacity for cable, opaque for plugs
+                        let mut plug_color = egui::Color32::from_rgb(220, 60, 60);
+                        let opacity = settings.cable_opacity.powf(1.5);
+                        let alpha = (opacity * 255.0).round() as u8;
+                        let mut cable_color =
+                            egui::Color32::from_rgba_unmultiplied(220, 60, 60, alpha);
+
                         let mut width = 4.0 * self.zoom; // Thicker cable
 
                         // Check hover
@@ -411,10 +417,14 @@ impl RackWorkspace {
                         let is_selected = selection_manager.selected_cable == Some(i);
 
                         if is_selected {
-                            color = egui::Color32::YELLOW;
+                            let c = egui::Color32::YELLOW;
+                            plug_color = c;
+                            cable_color = c;
                             width = 4.0 * self.zoom;
                         } else if is_hovered {
-                            color = egui::Color32::WHITE;
+                            let c = egui::Color32::WHITE;
+                            plug_color = c;
+                            cable_color = c;
                             width = 3.0 * self.zoom;
                         }
 
@@ -451,7 +461,7 @@ impl RackWorkspace {
                             [cable_start, p1_control, p2_control, cable_end],
                             false,
                             egui::Color32::TRANSPARENT,
-                            egui::Stroke::new(width, color),
+                            egui::Stroke::new(width, cable_color),
                         );
                         ui.painter().add(cubic_bezier);
 
@@ -472,7 +482,7 @@ impl RackWorkspace {
                             // Draw full filled convex polygon for the handle to avoid internal lines
                             ui.painter().add(egui::Shape::convex_polygon(
                                 vec![t1, t2, tip],
-                                color,
+                                plug_color,
                                 egui::Stroke::NONE,
                             ));
                         }
@@ -489,13 +499,13 @@ impl RackWorkspace {
 
                             ui.painter().add(egui::Shape::convex_polygon(
                                 vec![t1, t2, tip],
-                                color,
+                                plug_color,
                                 egui::Stroke::NONE,
                             ));
                         }
 
-                        draw_plug(ui.painter(), p1, angle1, color, self.zoom);
-                        draw_plug(ui.painter(), p2, angle2, color, self.zoom);
+                        draw_plug(ui.painter(), p1, angle1, plug_color, self.zoom);
+                        draw_plug(ui.painter(), p2, angle2, plug_color, self.zoom);
                     }
                 }
                 self.cable_hovered = any_cable_hovered;

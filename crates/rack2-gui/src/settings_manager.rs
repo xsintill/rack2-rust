@@ -14,6 +14,12 @@ pub struct AppSettings {
     pub ui_theme: String,
     #[serde(default = "default_show_tooltips")]
     pub show_tooltips: bool,
+    #[serde(default = "default_cable_opacity")]
+    pub cable_opacity: f32,
+}
+
+fn default_cable_opacity() -> f32 {
+    0.5
 }
 
 fn default_show_tooltips() -> bool {
@@ -36,6 +42,7 @@ impl Default for AppSettings {
             frame_rate_limit: 60.0,
             ui_theme: "dark".to_string(),
             show_tooltips: true,
+            cable_opacity: 0.5,
         }
     }
 }
@@ -63,16 +70,21 @@ impl AppSettings {
 
     pub fn load() -> Self {
         if let Some(path) = Self::get_default_settings_path() {
-            match fs::read_to_string(&path) {
-                Ok(content) => match serde_json::from_str(&content) {
-                    Ok(settings) => {
-                        println!("Settings loaded from {:?}", path);
-                        return settings;
-                    }
-                    Err(e) => eprintln!("Failed to parse settings from {:?}: {}", path, e),
-                },
-                Err(e) => eprintln!("Failed to read settings from {:?}: {}", path, e),
-            }
+            return Self::load_from_path(&path);
+        }
+        AppSettings::default()
+    }
+
+    pub fn load_from_path(path: &PathBuf) -> Self {
+        match fs::read_to_string(path) {
+            Ok(content) => match serde_json::from_str(&content) {
+                Ok(settings) => {
+                    println!("Settings loaded from {:?}", path);
+                    return settings;
+                }
+                Err(e) => eprintln!("Failed to parse settings from {:?}: {}", path, e),
+            },
+            Err(e) => eprintln!("Failed to read settings from {:?}: {}", path, e),
         }
         AppSettings::default()
     }
