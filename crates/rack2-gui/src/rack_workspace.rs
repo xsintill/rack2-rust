@@ -21,30 +21,65 @@ fn draw_plug(
 ) {
     let r = 8.0 * zoom;
     let l = 20.0 * zoom;
+    let inner_r = 3.0 * zoom; // Hole radius
 
-    let mut points = Vec::new();
-    points.push(pos + egui::vec2(angle.cos(), angle.sin()) * l);
-
+    // 1. Draw Handle (Triangle/Polygon)
+    // Tangent points logic
     let beta = (r / l).acos();
-    let start_angle = angle + beta;
-    let end_angle = angle + std::f32::consts::TAU - beta;
+    // T1 angle: angle + beta
+    // T2 angle: angle - beta
+    let t1 = pos + egui::vec2((angle + beta).cos(), (angle + beta).sin()) * r;
+    let t2 = pos + egui::vec2((angle - beta).cos(), (angle - beta).sin()) * r;
+    let tip = pos + egui::vec2(angle.cos(), angle.sin()) * l;
 
-    let steps = 10;
+    // Calculate a safe "mid" point that is further out than the chord, to avoid covering the hole.
+    // Inner hole radius is 3.0. Chord is at 3.2. This is too close.
+    // We push the base of the polygon out to radius 4.0.
+    // This creates a "V" shape base for the handle, ensuring the center is clear.
+    let safe_radius = 4.0 * zoom;
+    let mid = pos + egui::vec2(angle.cos(), angle.sin()) * safe_radius;
+
+    // Draw two triangles to form the handle polygon [tip, t1, mid, t2]
+    // Triangle 1: tip, t1, mid
+    painter.add(egui::Shape::convex_polygon(vec![tip, t1, mid], color, egui::Stroke::NONE));
+    // Triangle 2: tip, mid, t2
+    painter.add(egui::Shape::convex_polygon(vec![tip, mid, t2], color, egui::Stroke::NONE));
+
+    // 2. Draw Plug Body (Ring)
+    // Ring from inner_r (3.0) to r (8.0).
+    // Thickness = r - inner_r = 5.0.
+    // Radius = inner_r + thickness/2 = 3.0 + 2.5 = 5.5.
+    painter.circle_stroke(pos, 5.5 * zoom, egui::Stroke::new(5.0 * zoom, color));
+
+    // 3. Draw Borders (Silver/Grey)
+    // Inner Border:
+    painter.circle_stroke(
+        pos,
+        inner_r, // 3.0
+        egui::Stroke::new(1.0 * zoom, egui::Color32::from_gray(100)),
+    );
+
+    // Outer Border (Complex Shape):
+    let mut border_points = Vec::new();
+    border_points.push(tip);
+
+    // Arc from angle+beta to angle-beta (via back)
+    let start_a = angle + beta;
+    let end_a = angle + std::f32::consts::TAU - beta;
+
+    let steps = 20;
     for i in 0..=steps {
         let t = i as f32 / steps as f32;
-        let theta = start_angle + (end_angle - start_angle) * t;
-        points.push(pos + egui::vec2(theta.cos(), theta.sin()) * r);
+        let a = start_a + (end_a - start_a) * t;
+        border_points.push(pos + egui::vec2(a.cos(), a.sin()) * r);
     }
+    // Close back to tip
+    border_points.push(tip);
 
-    painter.add(egui::Shape::convex_polygon(
-        points,
-        color,
-        egui::Stroke::new(1.0, egui::Color32::from_rgb(30, 30, 30)),
+    painter.add(egui::Shape::line(
+        border_points,
+        egui::Stroke::new(1.0 * zoom, egui::Color32::from_gray(200)), // Outer border color
     ));
-
-    painter.circle_filled(pos, 5.0 * zoom, egui::Color32::from_gray(200));
-    painter.circle_stroke(pos, 5.0 * zoom, egui::Stroke::new(1.0, egui::Color32::from_gray(100)));
-    painter.circle_filled(pos, 3.0 * zoom, egui::Color32::from_rgb(20, 30, 20));
 }
 
 pub struct RackWorkspace {
@@ -383,23 +418,81 @@ impl RackWorkspace {
                             width = 3.0 * self.zoom;
                         }
 
-                        let p1_control = p1 + egui::vec2(0.0, 50.0 * self.zoom);
-                        let p2_control = p2 + egui::vec2(0.0, 50.0 * self.zoom);
-
-                        let cubic_bezier = egui::epaint::CubicBezierShape::from_points_stroke(
-                            [p1, p1_control, p2_control, p2],
-                            false,
-                            egui::Color32::TRANSPARENT,
-                            egui::Stroke::new(width, color),
-                        );
-                        ui.painter().add(cubic_bezier);
-
                         // Draw Plugs
                         let slump = (p1.to_vec2() + p2.to_vec2()) / 2.0
                             + egui::vec2(0.0, 100.0 * self.zoom + p1.distance(p2) * 0.2);
 
                         let angle1 = (slump - p1.to_vec2()).angle();
                         let angle2 = (slump - p2.to_vec2()).angle();
+
+                        // Cable starts from slightly inside the TIP of the plug to ensure connection visual.
+                        // Plug length is 20.0 * zoom.
+                        // If we start exactly at 20.0, any smoothing might show a gap.
+                        // Let's start at 16.0 * zoom.
+                        let plug_len = 16.0 * self.zoom;
+                        let cable_start = p1 + egui::vec2(angle1.cos(), angle1.sin()) * plug_len;
+                        let cable_end = p2 + egui::vec2(angle2.cos(), angle2.sin()) * plug_len;
+
+                        // Improve control points for smoother flow from the plug direction
+                        // Instead of just vertical offset, extend in the direction of the plug angle first
+                        let cp_len = 50.0 * self.zoom;
+                        let p1_control =
+                            cable_start + egui::vec2(angle1.cos(), angle1.sin()) * cp_len;
+                        let p2_control =
+                            cable_end + egui::vec2(angle2.cos(), angle2.sin()) * cp_len;
+
+                        // Then apply some gravity/sag effect to the control points
+                        // This mixes the directional flow with the natural cable sag
+                        let sag = egui::vec2(0.0, 30.0 * self.zoom);
+                        let p1_control = p1_control + sag;
+                        let p2_control = p2_control + sag;
+
+                        let cubic_bezier = egui::epaint::CubicBezierShape::from_points_stroke(
+                            [cable_start, p1_control, p2_control, cable_end],
+                            false,
+                            egui::Color32::TRANSPARENT,
+                            egui::Stroke::new(width, color),
+                        );
+                        ui.painter().add(cubic_bezier);
+
+                        // Draw Plug Body First (under the handle, to fill the teardrop shape)
+                        // Actually the handle is drawn on top.
+                        // Draw filled red teardrop base (to remove faint line artifacts)
+                        // Re-use the handle points logic
+                        {
+                            let r = 8.0 * self.zoom;
+                            let l = 20.0 * self.zoom;
+                            let beta = (r / l).acos();
+                            let t1 =
+                                p1 + egui::vec2((angle1 + beta).cos(), (angle1 + beta).sin()) * r;
+                            let t2 =
+                                p1 + egui::vec2((angle1 - beta).cos(), (angle1 - beta).sin()) * r;
+                            let tip = p1 + egui::vec2(angle1.cos(), angle1.sin()) * l;
+
+                            // Draw full filled convex polygon for the handle to avoid internal lines
+                            ui.painter().add(egui::Shape::convex_polygon(
+                                vec![t1, t2, tip],
+                                color,
+                                egui::Stroke::NONE,
+                            ));
+                        }
+
+                        {
+                            let r = 8.0 * self.zoom;
+                            let l = 20.0 * self.zoom;
+                            let beta = (r / l).acos();
+                            let t1 =
+                                p2 + egui::vec2((angle2 + beta).cos(), (angle2 + beta).sin()) * r;
+                            let t2 =
+                                p2 + egui::vec2((angle2 - beta).cos(), (angle2 - beta).sin()) * r;
+                            let tip = p2 + egui::vec2(angle2.cos(), angle2.sin()) * l;
+
+                            ui.painter().add(egui::Shape::convex_polygon(
+                                vec![t1, t2, tip],
+                                color,
+                                egui::Stroke::NONE,
+                            ));
+                        }
 
                         draw_plug(ui.painter(), p1, angle1, color, self.zoom);
                         draw_plug(ui.painter(), p2, angle2, color, self.zoom);
@@ -418,24 +511,70 @@ impl RackWorkspace {
 
                         if let Some(&p1) = from_pos {
                             let p2 = pointer_pos;
-                            let p1_control = p1 + egui::vec2(0.0, 50.0 * self.zoom);
-                            let p2_control = p2 + egui::vec2(0.0, 50.0 * self.zoom);
+                            let slump = (p1.to_vec2() + p2.to_vec2()) / 2.0
+                                + egui::vec2(0.0, 100.0 * self.zoom + p1.distance(p2) * 0.2);
+
+                            let angle1 = (slump - p1.to_vec2()).angle();
+                            let angle2 = (slump - p2.to_vec2()).angle();
+
+                            // Cable starts from the TIP of the plug
+                            let plug_len = 16.0 * self.zoom;
+                            let cable_start =
+                                p1 + egui::vec2(angle1.cos(), angle1.sin()) * plug_len;
+                            // The dragged end also has a plug!
+                            let cable_end = p2 + egui::vec2(angle2.cos(), angle2.sin()) * plug_len;
+
+                            let cp_len = 50.0 * self.zoom;
+                            let p1_control =
+                                cable_start + egui::vec2(angle1.cos(), angle1.sin()) * cp_len;
+                            let p2_control =
+                                cable_end + egui::vec2(angle2.cos(), angle2.sin()) * cp_len;
+
+                            let sag = egui::vec2(0.0, 30.0 * self.zoom);
+                            let p1_control = p1_control + sag;
+                            let p2_control = p2_control + sag;
 
                             let color = egui::Color32::from_rgb(220, 60, 60);
 
                             let cubic_bezier = egui::epaint::CubicBezierShape::from_points_stroke(
-                                [p1, p1_control, p2_control, p2],
+                                [cable_start, p1_control, p2_control, cable_end],
                                 false,
                                 egui::Color32::TRANSPARENT,
                                 egui::Stroke::new(4.0 * self.zoom, color),
                             );
                             ui.painter().add(cubic_bezier);
 
-                            let slump = (p1.to_vec2() + p2.to_vec2()) / 2.0
-                                + egui::vec2(0.0, 100.0 * self.zoom + p1.distance(p2) * 0.2);
-
-                            let angle1 = (slump - p1.to_vec2()).angle();
-                            let angle2 = (slump - p2.to_vec2()).angle();
+                            // Draw filled plug base for dragging cable too
+                            {
+                                let r = 8.0 * self.zoom;
+                                let l = 20.0 * self.zoom;
+                                let beta = (r / l).acos();
+                                let t1 = p1
+                                    + egui::vec2((angle1 + beta).cos(), (angle1 + beta).sin()) * r;
+                                let t2 = p1
+                                    + egui::vec2((angle1 - beta).cos(), (angle1 - beta).sin()) * r;
+                                let tip = p1 + egui::vec2(angle1.cos(), angle1.sin()) * l;
+                                ui.painter().add(egui::Shape::convex_polygon(
+                                    vec![t1, t2, tip],
+                                    color,
+                                    egui::Stroke::NONE,
+                                ));
+                            }
+                            {
+                                let r = 8.0 * self.zoom;
+                                let l = 20.0 * self.zoom;
+                                let beta = (r / l).acos();
+                                let t1 = p2
+                                    + egui::vec2((angle2 + beta).cos(), (angle2 + beta).sin()) * r;
+                                let t2 = p2
+                                    + egui::vec2((angle2 - beta).cos(), (angle2 - beta).sin()) * r;
+                                let tip = p2 + egui::vec2(angle2.cos(), angle2.sin()) * l;
+                                ui.painter().add(egui::Shape::convex_polygon(
+                                    vec![t1, t2, tip],
+                                    color,
+                                    egui::Stroke::NONE,
+                                ));
+                            }
 
                             draw_plug(ui.painter(), p1, angle1, color, self.zoom);
                             draw_plug(ui.painter(), p2, angle2, color, self.zoom);

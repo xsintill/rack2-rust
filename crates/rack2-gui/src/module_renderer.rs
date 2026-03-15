@@ -141,7 +141,12 @@ pub fn draw_module(
                                             egui::Sense::click_and_drag(),
                                         );
 
+                                        let is_connected = ctx.cables_snapshot.iter().any(|c| {
+                                            c.to_module as usize == i && c.to_port as usize == p
+                                        });
+
                                         // Handle Cable Drag Start / Hover / Click select
+
                                         if resp.drag_started() {
                                             *ctx.port_interaction_active = true;
                                             *ctx.drag_success = false;
@@ -179,10 +184,6 @@ pub fn draw_module(
                                         }
 
                                         if ctx.show_tooltips && resp.hovered() {
-                                            let is_connected = ctx.cables_snapshot.iter().any(|c| {
-                                                c.to_module as usize == i && c.to_port as usize == p
-                                            });
-
                                             let name = module.input_name(p);
                                             let tooltip_pos = resp.rect.max;
                                             egui::show_tooltip_at(
@@ -250,16 +251,46 @@ pub fn draw_module(
                                             8.0 * ctx.zoom,
                                             Stroke::new(1.0 * ctx.zoom, Color32::from_gray(100)),
                                         );
-                                        
+
                                         // Inner hole
                                         let color = if let Some(drag) = ctx.drag_state {
                                             if !drag.from_is_input && resp.hovered() {
                                                 Color32::WHITE
+                                            } else if is_connected {
+                                                let val = module
+                                                    .get_input_buffer(p)
+                                                    .and_then(|b| b.first().copied())
+                                                    .unwrap_or(0.0);
+
+                                                // Map voltage to brightness.
+                                                // 0V -> Dim Green (Active/Connected)
+                                                // High V -> Bright Green/White
+                                                let brightness = (val.abs() / 10.0).clamp(0.0, 1.0);
+
+                                                // Dim Green: (0, 100, 0)
+                                                // Bright Green: (100, 255, 100)
+                                                let r = (0.0 + 100.0 * brightness) as u8;
+                                                let g = (100.0 + 155.0 * brightness) as u8;
+                                                let b = (0.0 + 100.0 * brightness) as u8;
+
+                                                Color32::from_rgb(r, g, b)
                                             } else {
-                                                Color32::from_rgb(80, 90, 40) // olive-green
+                                                Color32::from_rgb(10, 10, 10)
                                             }
+                                        } else if is_connected {
+                                            let val = module
+                                                .get_input_buffer(p)
+                                                .and_then(|b| b.first().copied())
+                                                .unwrap_or(0.0);
+                                            let brightness = (val.abs() / 10.0).clamp(0.0, 1.0);
+
+                                            let r = (0.0 + 100.0 * brightness) as u8;
+                                            let g = (100.0 + 155.0 * brightness) as u8;
+                                            let b = (0.0 + 100.0 * brightness) as u8;
+
+                                            Color32::from_rgb(r, g, b)
                                         } else {
-                                            Color32::from_rgb(80, 90, 40)
+                                            Color32::from_rgb(10, 10, 10)
                                         };
 
                                         ui.painter().circle_filled(
@@ -270,9 +301,12 @@ pub fn draw_module(
                                         ui.painter().circle_stroke(
                                             rect.center(),
                                             5.0 * ctx.zoom,
-                                            Stroke::new(1.0 * ctx.zoom, Color32::from_rgb(30, 30, 30)),
+                                            Stroke::new(
+                                                1.0 * ctx.zoom,
+                                                Color32::from_rgb(30, 30, 30),
+                                            ),
                                         );
-                                        
+
                                         ctx.port_locations.insert((i, true, p), rect.center());
                                         ui.label(format!("{}", p));
                                     });
@@ -295,6 +329,10 @@ pub fn draw_module(
                                             egui::vec2(16.0 * ctx.zoom, 16.0 * ctx.zoom),
                                             egui::Sense::click_and_drag(),
                                         );
+
+                                        let is_connected = ctx.cables_snapshot.iter().any(|c| {
+                                            c.from_module as usize == i && c.from_port as usize == p
+                                        });
 
                                         if resp.drag_started() {
                                             *ctx.port_interaction_active = true;
@@ -338,17 +376,21 @@ pub fn draw_module(
 
                                         if ctx.show_tooltips && resp.hovered() {
                                             let name = module.output_name(p);
-                                            let val = module
-                                                .get_output_buffer(p)
-                                                .and_then(|b| b.first().copied())
-                                                .unwrap_or(0.0);
                                             let tooltip_pos = resp.rect.max;
                                             egui::show_tooltip_at(
                                                 ui.ctx(),
                                                 egui::Id::new("t_out").with(i).with(p),
                                                 Some(tooltip_pos),
                                                 |ui| {
-                                                    ui.label(format!("{}: {:.2} V", name, val));
+                                                    if is_connected {
+                                                        let val = module
+                                                            .get_output_buffer(p)
+                                                            .and_then(|b| b.first().copied())
+                                                            .unwrap_or(0.0);
+                                                        ui.label(format!("{}: {:.2} V", name, val));
+                                                    } else {
+                                                        ui.label(name);
+                                                    }
                                                 },
                                             );
                                         }
@@ -404,11 +446,33 @@ pub fn draw_module(
                                         let color = if let Some(drag) = ctx.drag_state {
                                             if drag.from_is_input && resp.hovered() {
                                                 Color32::WHITE
+                                            } else if is_connected {
+                                                let val = module
+                                                    .get_output_buffer(p)
+                                                    .and_then(|b| b.first().copied())
+                                                    .unwrap_or(0.0);
+                                                let brightness = (val.abs() / 10.0).clamp(0.0, 1.0);
+
+                                                let r = (0.0 + 100.0 * brightness) as u8;
+                                                let g = (100.0 + 155.0 * brightness) as u8;
+                                                let b = (0.0 + 100.0 * brightness) as u8;
+                                                Color32::from_rgb(r, g, b)
                                             } else {
-                                                Color32::from_rgb(80, 90, 40)
+                                                Color32::from_rgb(10, 10, 10)
                                             }
+                                        } else if is_connected {
+                                            let val = module
+                                                .get_output_buffer(p)
+                                                .and_then(|b| b.first().copied())
+                                                .unwrap_or(0.0);
+                                            let brightness = (val.abs() / 10.0).clamp(0.0, 1.0);
+
+                                            let r = (0.0 + 100.0 * brightness) as u8;
+                                            let g = (100.0 + 155.0 * brightness) as u8;
+                                            let b = (0.0 + 100.0 * brightness) as u8;
+                                            Color32::from_rgb(r, g, b)
                                         } else {
-                                            Color32::from_rgb(80, 90, 40)
+                                            Color32::from_rgb(10, 10, 10)
                                         };
 
                                         ui.painter().circle_filled(
@@ -419,7 +483,10 @@ pub fn draw_module(
                                         ui.painter().circle_stroke(
                                             rect.center(),
                                             5.0 * ctx.zoom,
-                                            Stroke::new(1.0 * ctx.zoom, Color32::from_rgb(30, 30, 30)),
+                                            Stroke::new(
+                                                1.0 * ctx.zoom,
+                                                Color32::from_rgb(30, 30, 30),
+                                            ),
                                         );
                                         ctx.port_locations.insert((i, false, p), rect.center());
                                     });
