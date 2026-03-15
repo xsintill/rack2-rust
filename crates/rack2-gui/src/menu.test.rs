@@ -292,6 +292,19 @@ fn test_view_menu_rack_brightness() {
 }
 
 #[test]
+fn test_view_menu_halo_brightness() {
+    let mut app = create_test_app();
+    let mut tester = GuiTester::new();
+    assert!(tester.click(&mut app, "View"));
+    // Default is 0.25
+    assert!(tester.exists(&mut app, "Light bloom: 25%"));
+
+    // Simulate change
+    app.settings.halo_brightness = 0.5;
+    assert!(tester.exists(&mut app, "Light bloom: 50%"));
+}
+
+#[test]
 fn test_view_menu_checkboxes() {
     let mut app = create_test_app();
     let mut tester = GuiTester::new();
@@ -392,7 +405,7 @@ fn test_sliders_presence() {
     assert!(tester.exists(&mut app, "Cable opacity"));
     assert!(tester.exists(&mut app, "Cable tension: 50%"));
     assert!(tester.exists(&mut app, "Room brightness: 100%"));
-    assert!(tester.exists(&mut app, "Light bloom: 24.2%"));
+    assert!(tester.exists(&mut app, "Light bloom: 25%"));
     assert!(tester.exists(&mut app, "Mouse wheel knob sensitivity: 1"));
 }
 
@@ -806,4 +819,81 @@ fn test_overwrite_template() {
 
     // Cleanup
     let _ = std::fs::remove_dir_all(&temp_dir);
+}
+
+#[test]
+fn test_view_menu_sliders_drag() {
+    let mut app = create_test_app();
+    let mut tester = GuiTester::new();
+
+    // Cable opacity
+    assert!(tester.click(&mut app, "View"));
+    // We can't easily drag by label because the label is inside the rect.
+    // But we can find the rect by label text "Cable opacity: 50%"
+    // and drag it.
+
+    // Mock initial state
+    app.settings.cable_opacity = 0.5;
+
+    // Run frame to get shapes
+    let output = tester.run_frame(&mut app, |ctx, app| {
+        show_menu_bar(ctx, app, Some(60.0));
+    });
+
+    if let Some(rect) = tester.find_text_rect(&output.shapes, "Cable opacity: 50%") {
+        // Drag from center to right
+        let center = rect.center();
+        let end = center + egui::vec2(50.0, 0.0);
+
+        tester.last_mouse_pos = center;
+
+        // Mouse down
+        let mut input = egui::RawInput::default();
+        input.events.push(egui::Event::PointerMoved(center));
+        input.events.push(egui::Event::PointerButton {
+            pos: center,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: Default::default(),
+        });
+
+        let viewport = ViewportInfo::default();
+        input.viewports.insert(ViewportId::ROOT, viewport);
+
+        tester.ctx.run(input, |ctx| {
+            show_menu_bar(ctx, &mut app, Some(60.0));
+        });
+
+        // Mouse move (drag)
+        let mut input = egui::RawInput::default();
+        input.events.push(egui::Event::PointerMoved(end));
+
+        let viewport = ViewportInfo::default();
+        input.viewports.insert(ViewportId::ROOT, viewport);
+
+        tester.ctx.run(input, |ctx| {
+            show_menu_bar(ctx, &mut app, Some(60.0));
+        });
+
+        // Mouse up
+        let mut input = egui::RawInput::default();
+        input.events.push(egui::Event::PointerButton {
+            pos: end,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: Default::default(),
+        });
+
+        let viewport = ViewportInfo::default();
+        input.viewports.insert(ViewportId::ROOT, viewport);
+
+        tester.ctx.run(input, |ctx| {
+            show_menu_bar(ctx, &mut app, Some(60.0));
+        });
+
+        // Check if value changed
+        assert!(app.settings.cable_opacity > 0.5);
+    } else {
+        panic!("Cable opacity slider not found");
+    }
 }

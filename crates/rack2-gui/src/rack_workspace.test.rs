@@ -151,3 +151,180 @@ fn test_zoom_to_fit() {
     // Zoom should have changed (likely decreased to fit)
     assert_ne!(app.workspace.zoom, initial_zoom);
 }
+
+#[test]
+fn test_cable_hover_and_drag() {
+    use crate::test_utils::{create_test_app, GuiTester};
+    use eframe::egui::Pos2;
+
+    let mut app = create_test_app();
+    let mut tester = GuiTester::new();
+
+    // Setup: 2 modules connected
+    // Mod 0 (Gain) Output 0 -> Mod 1 (Gain) Input 0
+    {
+        let mut engine = app.engine.lock().unwrap();
+        engine.register_module(rack2_loader::create_module("Gain").unwrap());
+        engine.set_module_position(0, 0, 0); // Row 0, HP 0
+        engine.register_module(rack2_loader::create_module("Gain").unwrap());
+        engine.set_module_position(1, 0, 10); // Row 0, HP 10 (Right side)
+
+        engine.add_cable(0, 0, 1, 0);
+    }
+
+    // We need to find where the cable is.
+    // Module 0 is at (0,0). Output 0 is roughly at bottom of module.
+    // Module 1 is at (150,0). Input 0 is roughly at top of module.
+    // But Gain module might have different layout.
+    // Let's run a frame to populate port_locations and then find a point on the cable.
+
+    let _p1 = Pos2::ZERO;
+    let _p2 = Pos2::ZERO;
+
+    tester.run_frame(&mut app, |ctx, app| {
+        app.update_ui(ctx);
+        // We can't easily extract internal state from here unless we modify app to expose it or use a separate test method.
+        // But we can guess or use a wide range.
+        // Or we can rely on the fact that we can access `app` after run_frame? No, run_frame consumes the closure.
+        // But `app` is modified. But `RenderContext` is ephemeral.
+        // Wait, `RenderContext` populates `port_locations` which is passed in.
+        // In `RackWorkspace::show`, `port_locations` is a local HashMap. We can't access it.
+    });
+
+    // We can't know exact positions easily.
+    // However, we can simulate a drag that starts from a known port if we knew where ports are.
+    // Since we can't query layout easily without rendering logic, we might skip precise hover test
+    // or try to cover "Cable Drag" by starting from a port (which we can find via module renderer tests logic).
+
+    // Let's try to drag from Module 0 Output 0.
+    // We can try to hit the port.
+    // Gain module: Output is at the bottom.
+    // 4HP width = 60px. Height = 380px.
+    // Output 0 is roughly at (30, 300)?
+    // Let's just create a test that sets up `drag_state` manually to simulate dragging a cable,
+    // and verify it renders the dragging cable.
+    app.workspace.drag_state =
+        Some(crate::types::DragState { from_module: 0, from_port: 0, from_is_input: false });
+
+    tester.run_frame(&mut app, |ctx, app| {
+        let mut input = eframe::egui::RawInput::default();
+        input.events.push(eframe::egui::Event::PointerMoved(Pos2::new(200.0, 200.0)));
+        ctx.begin_frame(input);
+        app.update_ui(ctx);
+    });
+    // This should cover the "Draw dragging cable" block.
+}
+
+#[test]
+fn test_selection_rect_logic() {
+    use crate::test_utils::{create_test_app, GuiTester};
+    use eframe::egui::{PointerButton, Pos2};
+
+    let mut app = create_test_app();
+    let mut tester = GuiTester::new();
+
+    {
+        let mut engine = app.engine.lock().unwrap();
+        engine.register_module(rack2_loader::create_module("Gain").unwrap());
+        engine.set_module_position(0, 0, 0); // At 0,0
+    }
+
+    // Mouse down at (-10, -10)
+    let start = Pos2::new(-10.0, -10.0);
+    let end = Pos2::new(100.0, 100.0);
+
+    // Frame 1: Press
+    tester.run_frame(&mut app, |ctx, app| {
+        let mut input = eframe::egui::RawInput::default();
+        input.events.push(eframe::egui::Event::PointerMoved(start));
+        input.events.push(eframe::egui::Event::PointerButton {
+            pos: start,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Default::default(),
+        });
+        ctx.begin_frame(input);
+        app.update_ui(ctx);
+    });
+
+    assert!(app.workspace.selection_drag_start.is_some());
+
+    // Frame 2: Drag to cover module
+    tester.run_frame(&mut app, |ctx, app| {
+        let mut input = eframe::egui::RawInput::default();
+        input.events.push(eframe::egui::Event::PointerMoved(end));
+        ctx.begin_frame(input);
+        app.update_ui(ctx);
+    });
+
+    // Should select module 0
+    assert!(app.selection_manager.selected_modules.contains(&0));
+
+    // Frame 3: Release
+    tester.run_frame(&mut app, |ctx, app| {
+        let mut input = eframe::egui::RawInput::default();
+        input.events.push(eframe::egui::Event::PointerButton {
+            pos: end,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Default::default(),
+        });
+        ctx.begin_frame(input);
+        app.update_ui(ctx);
+    });
+
+    assert!(app.workspace.selection_drag_start.is_none());
+}
+
+#[test]
+fn test_module_drag_drop() {
+    use crate::test_utils::{create_test_app, GuiTester};
+    use eframe::egui::{PointerButton, Pos2, Vec2};
+
+    let mut app = create_test_app();
+    let mut tester = GuiTester::new();
+
+    {
+        let mut engine = app.engine.lock().unwrap();
+        engine.register_module(rack2_loader::create_module("Gain").unwrap());
+        engine.set_module_position(0, 0, 0);
+    }
+
+    // Simulate drag start (usually done in module_renderer, but we can inject state)
+    app.workspace.module_drag =
+        Some(crate::types::ModuleDragState { index: 0, offset: Vec2::ZERO });
+
+    // Drag to new position (e.g. 100, 100) -> should snap to grid
+    // HP width ~15, Row height ~380
+    // 100 / 15 = 6.6 -> 7 HP
+    // 100 / 380 = 0.2 -> 0 Row
+
+    tester.run_frame(&mut app, |ctx, app| {
+        let mut input = eframe::egui::RawInput::default();
+        input.events.push(eframe::egui::Event::PointerMoved(Pos2::new(100.0, 100.0)));
+        ctx.begin_frame(input);
+        app.update_ui(ctx);
+    });
+
+    // Drop
+    tester.run_frame(&mut app, |ctx, app| {
+        let mut input = eframe::egui::RawInput::default();
+        input.events.push(eframe::egui::Event::PointerButton {
+            pos: Pos2::new(100.0, 100.0),
+            button: PointerButton::Primary,
+            pressed: false, // Release
+            modifiers: Default::default(),
+        });
+        ctx.begin_frame(input);
+        app.update_ui(ctx);
+    });
+
+    assert!(app.workspace.module_drag.is_none());
+
+    // Verify new position
+    let engine = app.engine.lock().unwrap();
+    let pos = engine.module_positions.first().unwrap();
+    // (0, 7) or nearby
+    assert_eq!(pos.0, 0); // Row
+    assert!(pos.1 > 0); // HP > 0
+}

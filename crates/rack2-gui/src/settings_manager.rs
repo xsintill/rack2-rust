@@ -21,6 +21,8 @@ pub struct AppSettings {
     pub cable_tension: f32,
     #[serde(default = "default_rack_brightness")]
     pub rack_brightness: f32,
+    #[serde(default = "default_halo_brightness")]
+    pub halo_brightness: f32,
 }
 
 fn default_cable_opacity() -> f32 {
@@ -37,6 +39,10 @@ fn default_ui_scale() -> f32 {
 
 fn default_rack_brightness() -> f32 {
     1.0
+}
+
+fn default_halo_brightness() -> f32 {
+    0.25
 }
 
 fn default_show_tooltips() -> bool {
@@ -62,6 +68,7 @@ impl Default for AppSettings {
             cable_opacity: 0.5,
             cable_tension: 0.5,
             rack_brightness: 1.0,
+            halo_brightness: 0.25,
         }
     }
 }

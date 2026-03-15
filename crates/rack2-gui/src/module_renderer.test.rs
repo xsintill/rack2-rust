@@ -85,6 +85,7 @@ fn create_render_ctx<'a>(
         undo_param_change,
         show_tooltips: true,
         rack_brightness: 1.0,
+        halo_brightness: 0.25,
     }
 }
 

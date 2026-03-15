@@ -36,6 +36,7 @@ pub fn create_test_app() -> RackApp {
             cable_opacity: 0.5,
             cable_tension: 0.5,
             rack_brightness: 1.0,
+            halo_brightness: 0.25,
         },
         help_open: false,
         help_title: "".to_string(),

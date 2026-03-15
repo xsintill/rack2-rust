@@ -306,11 +306,6 @@ pub fn draw_module(
                                             scale_color(Color32::from_rgb(10, 10, 10))
                                         };
 
-                                        ui.painter().circle_filled(
-                                            rect.center(),
-                                            5.0 * ctx.zoom,
-                                            color,
-                                        );
                                         ui.painter().circle_stroke(
                                             rect.center(),
                                             5.0 * ctx.zoom,
@@ -318,6 +313,77 @@ pub fn draw_module(
                                                 1.0 * ctx.zoom,
                                                 scale_color(Color32::from_rgb(30, 30, 30)),
                                             ),
+                                        );
+
+                                        // Draw Bloom/Halo
+                                        if ctx.halo_brightness > 0.0 {
+                                            let max_c = color.r().max(color.g()).max(color.b());
+                                            if max_c > 40 {
+                                                let brightness_factor = (max_c as f32) / 255.0;
+                                                let halo_radius = (5.0 * ctx.zoom)
+                                                    + (20.0
+                                                        * ctx.zoom
+                                                        * ctx.halo_brightness
+                                                        * brightness_factor);
+                                                let alpha = (100.0
+                                                    * ctx.halo_brightness
+                                                    * brightness_factor)
+                                                    as u8;
+                                                let halo_color = Color32::from_rgba_unmultiplied(
+                                                    color.r(),
+                                                    color.g(),
+                                                    color.b(),
+                                                    alpha,
+                                                );
+                                                let transparent_color =
+                                                    Color32::from_rgba_unmultiplied(
+                                                        color.r(),
+                                                        color.g(),
+                                                        color.b(),
+                                                        0,
+                                                    );
+
+                                                let mut mesh = egui::Mesh::default();
+                                                let center = rect.center();
+
+                                                // Center vertex
+                                                mesh.vertices.push(egui::epaint::Vertex {
+                                                    pos: center,
+                                                    uv: egui::Pos2::ZERO,
+                                                    color: halo_color,
+                                                });
+
+                                                let n_steps = 32;
+                                                for i in 0..n_steps {
+                                                    let angle = (i as f32 / n_steps as f32)
+                                                        * std::f32::consts::TAU;
+                                                    let pos = center
+                                                        + egui::vec2(angle.cos(), angle.sin())
+                                                            * halo_radius;
+                                                    mesh.vertices.push(egui::epaint::Vertex {
+                                                        pos,
+                                                        uv: egui::Pos2::ZERO,
+                                                        color: transparent_color,
+                                                    });
+                                                }
+
+                                                for i in 0..n_steps {
+                                                    let next = (i + 1) % n_steps;
+                                                    mesh.add_triangle(
+                                                        0,
+                                                        (i + 1) as u32,
+                                                        (next + 1) as u32,
+                                                    );
+                                                }
+
+                                                ui.painter().add(egui::Shape::mesh(mesh));
+                                            }
+                                        }
+
+                                        ui.painter().circle_filled(
+                                            rect.center(),
+                                            5.0 * ctx.zoom,
+                                            color,
                                         );
 
                                         ctx.port_locations.insert((i, true, p), rect.center());
@@ -491,11 +557,6 @@ pub fn draw_module(
                                             scale_color(Color32::from_rgb(10, 10, 10))
                                         };
 
-                                        ui.painter().circle_filled(
-                                            rect.center(),
-                                            5.0 * ctx.zoom,
-                                            color,
-                                        );
                                         ui.painter().circle_stroke(
                                             rect.center(),
                                             5.0 * ctx.zoom,
@@ -503,6 +564,77 @@ pub fn draw_module(
                                                 1.0 * ctx.zoom,
                                                 scale_color(Color32::from_rgb(30, 30, 30)),
                                             ),
+                                        );
+
+                                        // Draw Bloom/Halo
+                                        if ctx.halo_brightness > 0.0 {
+                                            let max_c = color.r().max(color.g()).max(color.b());
+                                            if max_c > 40 {
+                                                let brightness_factor = (max_c as f32) / 255.0;
+                                                let halo_radius = (5.0 * ctx.zoom)
+                                                    + (20.0
+                                                        * ctx.zoom
+                                                        * ctx.halo_brightness
+                                                        * brightness_factor);
+                                                let alpha = (100.0
+                                                    * ctx.halo_brightness
+                                                    * brightness_factor)
+                                                    as u8;
+                                                let halo_color = Color32::from_rgba_unmultiplied(
+                                                    color.r(),
+                                                    color.g(),
+                                                    color.b(),
+                                                    alpha,
+                                                );
+                                                let transparent_color =
+                                                    Color32::from_rgba_unmultiplied(
+                                                        color.r(),
+                                                        color.g(),
+                                                        color.b(),
+                                                        0,
+                                                    );
+
+                                                let mut mesh = egui::Mesh::default();
+                                                let center = rect.center();
+
+                                                // Center vertex
+                                                mesh.vertices.push(egui::epaint::Vertex {
+                                                    pos: center,
+                                                    uv: egui::Pos2::ZERO,
+                                                    color: halo_color,
+                                                });
+
+                                                let n_steps = 32;
+                                                for i in 0..n_steps {
+                                                    let angle = (i as f32 / n_steps as f32)
+                                                        * std::f32::consts::TAU;
+                                                    let pos = center
+                                                        + egui::vec2(angle.cos(), angle.sin())
+                                                            * halo_radius;
+                                                    mesh.vertices.push(egui::epaint::Vertex {
+                                                        pos,
+                                                        uv: egui::Pos2::ZERO,
+                                                        color: transparent_color,
+                                                    });
+                                                }
+
+                                                for i in 0..n_steps {
+                                                    let next = (i + 1) % n_steps;
+                                                    mesh.add_triangle(
+                                                        0,
+                                                        (i + 1) as u32,
+                                                        (next + 1) as u32,
+                                                    );
+                                                }
+
+                                                ui.painter().add(egui::Shape::mesh(mesh));
+                                            }
+                                        }
+
+                                        ui.painter().circle_filled(
+                                            rect.center(),
+                                            5.0 * ctx.zoom,
+                                            color,
                                         );
                                         ctx.port_locations.insert((i, false, p), rect.center());
                                     });

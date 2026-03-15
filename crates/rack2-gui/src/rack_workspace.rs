@@ -279,6 +279,7 @@ impl RackWorkspace {
                         undo_param_change: &mut undo_param_change,
                         show_tooltips: settings.show_tooltips,
                         rack_brightness: settings.rack_brightness,
+                        halo_brightness: settings.halo_brightness,
                     };
 
                     for (i, module) in engine_guard.modules_mut().iter_mut().enumerate() {
