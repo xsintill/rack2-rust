@@ -1,19 +1,15 @@
-use crate::constants::{HP_WIDTH, ROW_HEIGHT};
 use crate::menu::show_menu_bar;
 use crate::midi_manager::MidiManager;
-use crate::module_renderer::draw_module;
 use crate::project_manager::ProjectManager;
 use crate::rack_workspace::RackWorkspace;
 use crate::selection_manager::SelectionManager;
 use crate::settings_manager::AppSettings;
 use crate::shortcuts::handle_global_shortcuts;
-use crate::types::{CableAction, DragState, ModuleDragState, RenderContext};
 use crate::undo::UndoManager;
-use eframe::egui::{self, Color32, Key, Pos2};
+use eframe::egui::{self, Color32};
 use rack2_audio::{realtime::CpalBackend, AudioBackend};
 use rack2_core::{graph::Graph, patch::Patch};
 use rack2_engine::Engine;
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -312,7 +308,7 @@ impl RackApp {
         }
 
         // Apply Zoom locally to Rack, not globally
-        let zoom = self.workspace.zoom;
+        let _zoom = self.workspace.zoom;
 
         // 1. Render Menu Bar
         let monitor_refresh_rate = Some(60.0); // Default to 60Hz as we can't easily get monitor rate in eframe without winit

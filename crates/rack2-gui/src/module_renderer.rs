@@ -179,18 +179,26 @@ pub fn draw_module(
                                         }
 
                                         if ctx.show_tooltips && resp.hovered() {
+                                            let is_connected = ctx.cables_snapshot.iter().any(|c| {
+                                                c.to_module as usize == i && c.to_port as usize == p
+                                            });
+
                                             let name = module.input_name(p);
-                                            let val = module
-                                                .get_input_buffer(p)
-                                                .and_then(|b| b.first().copied())
-                                                .unwrap_or(0.0);
                                             let tooltip_pos = resp.rect.max;
                                             egui::show_tooltip_at(
                                                 ui.ctx(),
                                                 egui::Id::new("t_in").with(i).with(p),
                                                 Some(tooltip_pos),
                                                 |ui| {
-                                                    ui.label(format!("{}: {:.2} V", name, val));
+                                                    if is_connected {
+                                                        let val = module
+                                                            .get_input_buffer(p)
+                                                            .and_then(|b| b.first().copied())
+                                                            .unwrap_or(0.0);
+                                                        ui.label(format!("{}: {:.2} V", name, val));
+                                                    } else {
+                                                        ui.label(name);
+                                                    }
                                                 },
                                             );
                                         }
@@ -230,26 +238,41 @@ pub fn draw_module(
                                             *ctx.drag_state = None;
                                         }
 
+                                        // Draw the Jack
+                                        // Metallic/silver ring
+                                        ui.painter().circle_filled(
+                                            rect.center(),
+                                            8.0 * ctx.zoom,
+                                            Color32::from_gray(200),
+                                        );
+                                        ui.painter().circle_stroke(
+                                            rect.center(),
+                                            8.0 * ctx.zoom,
+                                            Stroke::new(1.0 * ctx.zoom, Color32::from_gray(100)),
+                                        );
+                                        
+                                        // Inner hole
                                         let color = if let Some(drag) = ctx.drag_state {
                                             if !drag.from_is_input && resp.hovered() {
                                                 Color32::WHITE
                                             } else {
-                                                Color32::from_rgb(40, 40, 40)
+                                                Color32::from_rgb(80, 90, 40) // olive-green
                                             }
                                         } else {
-                                            Color32::from_rgb(40, 40, 40)
+                                            Color32::from_rgb(80, 90, 40)
                                         };
 
                                         ui.painter().circle_filled(
                                             rect.center(),
-                                            6.0 * ctx.zoom,
+                                            5.0 * ctx.zoom,
                                             color,
                                         );
                                         ui.painter().circle_stroke(
                                             rect.center(),
-                                            6.0 * ctx.zoom,
-                                            Stroke::new(1.0 * ctx.zoom, Color32::GRAY),
+                                            5.0 * ctx.zoom,
+                                            Stroke::new(1.0 * ctx.zoom, Color32::from_rgb(30, 30, 30)),
                                         );
+                                        
                                         ctx.port_locations.insert((i, true, p), rect.center());
                                         ui.label(format!("{}", p));
                                     });
@@ -365,25 +388,38 @@ pub fn draw_module(
                                             *ctx.drag_state = None;
                                         }
 
+                                        // Draw the Jack
+                                        // Metallic/silver ring
+                                        ui.painter().circle_filled(
+                                            rect.center(),
+                                            8.0 * ctx.zoom,
+                                            Color32::from_gray(200),
+                                        );
+                                        ui.painter().circle_stroke(
+                                            rect.center(),
+                                            8.0 * ctx.zoom,
+                                            Stroke::new(1.0 * ctx.zoom, Color32::from_gray(100)),
+                                        );
+
                                         let color = if let Some(drag) = ctx.drag_state {
                                             if drag.from_is_input && resp.hovered() {
                                                 Color32::WHITE
                                             } else {
-                                                Color32::from_rgb(40, 40, 40)
+                                                Color32::from_rgb(80, 90, 40)
                                             }
                                         } else {
-                                            Color32::from_rgb(40, 40, 40)
+                                            Color32::from_rgb(80, 90, 40)
                                         };
 
                                         ui.painter().circle_filled(
                                             rect.center(),
-                                            6.0 * ctx.zoom,
+                                            5.0 * ctx.zoom,
                                             color,
                                         );
                                         ui.painter().circle_stroke(
                                             rect.center(),
-                                            6.0 * ctx.zoom,
-                                            Stroke::new(1.0 * ctx.zoom, Color32::GRAY),
+                                            5.0 * ctx.zoom,
+                                            Stroke::new(1.0 * ctx.zoom, Color32::from_rgb(30, 30, 30)),
                                         );
                                         ctx.port_locations.insert((i, false, p), rect.center());
                                     });

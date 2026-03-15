@@ -12,6 +12,41 @@ use std::collections::{HashMap, HashSet};
 #[path = "rack_workspace.test.rs"]
 mod tests;
 
+fn draw_plug(
+    painter: &egui::Painter,
+    pos: egui::Pos2,
+    angle: f32,
+    color: egui::Color32,
+    zoom: f32,
+) {
+    let r = 8.0 * zoom;
+    let l = 20.0 * zoom;
+
+    let mut points = Vec::new();
+    points.push(pos + egui::vec2(angle.cos(), angle.sin()) * l);
+
+    let beta = (r / l).acos();
+    let start_angle = angle + beta;
+    let end_angle = angle + std::f32::consts::TAU - beta;
+
+    let steps = 10;
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        let theta = start_angle + (end_angle - start_angle) * t;
+        points.push(pos + egui::vec2(theta.cos(), theta.sin()) * r);
+    }
+
+    painter.add(egui::Shape::convex_polygon(
+        points,
+        color,
+        egui::Stroke::new(1.0, egui::Color32::from_rgb(30, 30, 30)),
+    ));
+
+    painter.circle_filled(pos, 5.0 * zoom, egui::Color32::from_gray(200));
+    painter.circle_stroke(pos, 5.0 * zoom, egui::Stroke::new(1.0, egui::Color32::from_gray(100)));
+    painter.circle_filled(pos, 3.0 * zoom, egui::Color32::from_rgb(20, 30, 20));
+}
+
 pub struct RackWorkspace {
     pub zoom: f32,
     pub drag_state: Option<DragState>,
@@ -86,9 +121,7 @@ impl RackWorkspace {
         project_manager: &mut ProjectManager,
         settings: &AppSettings,
     ) {
-        let mut engine_guard = engine; // It's already a mutable reference, so we can use it directly? No, engine is passed as &mut Engine.
-                                       // Wait, app.rs uses engine.lock().unwrap().
-                                       // I will pass &mut Engine to show().
+        let engine_guard = engine;
 
         self.hovered_port = None;
         self.port_interaction_active = false;
@@ -301,8 +334,8 @@ impl RackWorkspace {
                     ));
 
                     if let (Some(&p1), Some(&p2)) = (from_pos, to_pos) {
-                        let mut color = egui::Color32::from_rgb(200, 200, 200);
-                        let mut width = 2.0 * self.zoom;
+                        let mut color = egui::Color32::from_rgb(220, 60, 60); // Red as default cable color
+                        let mut width = 4.0 * self.zoom; // Thicker cable
 
                         // Check hover
                         let mut is_hovered = false;
@@ -360,9 +393,55 @@ impl RackWorkspace {
                             egui::Stroke::new(width, color),
                         );
                         ui.painter().add(cubic_bezier);
+
+                        // Draw Plugs
+                        let slump = (p1.to_vec2() + p2.to_vec2()) / 2.0
+                            + egui::vec2(0.0, 100.0 * self.zoom + p1.distance(p2) * 0.2);
+
+                        let angle1 = (slump - p1.to_vec2()).angle();
+                        let angle2 = (slump - p2.to_vec2()).angle();
+
+                        draw_plug(ui.painter(), p1, angle1, color, self.zoom);
+                        draw_plug(ui.painter(), p2, angle2, color, self.zoom);
                     }
                 }
                 self.cable_hovered = any_cable_hovered;
+
+                // Draw dragging cable
+                if let Some(drag) = &self.drag_state {
+                    if let Some(pointer_pos) = ui.input(|i| i.pointer.hover_pos()) {
+                        let from_pos = port_locations.get(&(
+                            drag.from_module,
+                            drag.from_is_input,
+                            drag.from_port,
+                        ));
+
+                        if let Some(&p1) = from_pos {
+                            let p2 = pointer_pos;
+                            let p1_control = p1 + egui::vec2(0.0, 50.0 * self.zoom);
+                            let p2_control = p2 + egui::vec2(0.0, 50.0 * self.zoom);
+
+                            let color = egui::Color32::from_rgb(220, 60, 60);
+
+                            let cubic_bezier = egui::epaint::CubicBezierShape::from_points_stroke(
+                                [p1, p1_control, p2_control, p2],
+                                false,
+                                egui::Color32::TRANSPARENT,
+                                egui::Stroke::new(4.0 * self.zoom, color),
+                            );
+                            ui.painter().add(cubic_bezier);
+
+                            let slump = (p1.to_vec2() + p2.to_vec2()) / 2.0
+                                + egui::vec2(0.0, 100.0 * self.zoom + p1.distance(p2) * 0.2);
+
+                            let angle1 = (slump - p1.to_vec2()).angle();
+                            let angle2 = (slump - p2.to_vec2()).angle();
+
+                            draw_plug(ui.painter(), p1, angle1, color, self.zoom);
+                            draw_plug(ui.painter(), p2, angle2, color, self.zoom);
+                        }
+                    }
+                }
 
                 // Selection Rect Logic
                 if ui.input(|i| i.pointer.primary_pressed())
