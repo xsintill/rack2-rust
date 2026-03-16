@@ -854,8 +854,12 @@ fn test_draw_module_ports() {
             let mut dummy_hp = None;
             let mut dummy_pia = false;
             let mut cable_actions = Vec::new();
-            let mut drag_state =
-                Some(DragState { from_module: 1, from_port: 0, from_is_input: false });
+            let mut drag_state = Some(DragState {
+                from_module: 1,
+                from_port: 0,
+                from_is_input: false,
+                color: "#f3374b".to_string(),
+            });
             let mut drag_success = false;
             let mut dummy_md = None;
             let mut dummy_sc = None;
@@ -984,6 +988,177 @@ fn test_draw_module_selected_overlay() {
                 &mut ctx,
             );
             assert!(ctx.selected_modules.contains(&0));
+        });
+    });
+}
+
+#[test]
+fn test_drag_existing_cable_preserves_color() {
+    let ctx = Context::default();
+    let mut out_port_pos = Pos2::ZERO;
+
+    // Frame 1: Get Layout
+    let _ = ctx.run(RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let mut module = MockModule::new(0, 1, 1);
+            let mut port_locations = HashMap::new();
+            let mut dummy_md = None;
+            let mut dummy_hp = None;
+            let mut dummy_pia = false;
+            let mut dummy_ca = Vec::new();
+            let mut dummy_ds = None;
+            let mut dummy_suc = false;
+            let mut dummy_sc = None;
+            let mut dummy_id = false;
+            let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
+            let mut ctx = create_render_ctx(
+                &mut dummy_md,
+                &mut port_locations,
+                &mut dummy_hp,
+                &mut dummy_pia,
+                &[],
+                &mut dummy_ca,
+                &mut dummy_ds,
+                &mut dummy_suc,
+                &mut dummy_sc,
+                &mut dummy_selection,
+                &mut dummy_id,
+                &[],
+                &mut dummy_up,
+                &mut settings,
+            );
+            draw_module(
+                ui,
+                0,
+                &mut module,
+                Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 300.0)),
+                false,
+                &mut ctx,
+            );
+
+            if let Some(pos) = ctx.port_locations.get(&(0, false, 0)) {
+                out_port_pos = *pos;
+            }
+        });
+    });
+
+    // Frame 2: Remove Cable from Output
+    // Existing cable with specific color
+    let specific_color = "#123456".to_string();
+    let cables = vec![Cable {
+        from_module: 0,
+        from_port: 0,
+        to_module: 1,
+        to_port: 0,
+        color: specific_color.clone(),
+    }];
+
+    let mut input = RawInput::default();
+    input.events.push(Event::PointerMoved(out_port_pos));
+    input.events.push(Event::PointerButton {
+        pos: out_port_pos,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::default(),
+    });
+    input.events.push(Event::PointerMoved(out_port_pos + Vec2::new(5.0, 5.0)));
+
+    let _ = ctx.run(input, |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let mut module = MockModule::new(0, 1, 1);
+            let mut dummy_pl = HashMap::new();
+            let mut dummy_hp = None;
+            let mut dummy_pia = false;
+            let mut cable_actions = Vec::new();
+            let mut drag_state = None;
+            let mut dummy_md = None;
+            let mut dummy_suc = false;
+            let mut dummy_sc = None;
+            let mut dummy_id = false;
+            let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
+
+            // Ensure next color is different
+            settings.cable_colors = vec!["#FFFFFF".to_string()];
+
+            let mut ctx = create_render_ctx(
+                &mut dummy_md,
+                &mut dummy_pl,
+                &mut dummy_hp,
+                &mut dummy_pia,
+                &cables,
+                &mut cable_actions,
+                &mut drag_state,
+                &mut dummy_suc,
+                &mut dummy_sc,
+                &mut dummy_selection,
+                &mut dummy_id,
+                &[],
+                &mut dummy_up,
+                &mut settings,
+            );
+            draw_module(
+                ui,
+                0,
+                &mut module,
+                Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 300.0)),
+                false,
+                &mut ctx,
+            );
+        });
+    });
+
+    // Frame 3: Check Drag State
+    let mut input = RawInput::default();
+    input.events.push(Event::PointerMoved(out_port_pos + Vec2::new(10.0, 10.0)));
+    let _ = ctx.run(input, |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let mut module = MockModule::new(0, 1, 1);
+            let mut dummy_pl = HashMap::new();
+            let mut dummy_hp = None;
+            let mut dummy_pia = false;
+            let mut cable_actions = Vec::new();
+            let mut drag_state = None;
+            let mut dummy_md = None;
+            let mut dummy_suc = false;
+            let mut dummy_sc = None;
+            let mut dummy_id = false;
+            let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
+            let mut ctx = create_render_ctx(
+                &mut dummy_md,
+                &mut dummy_pl,
+                &mut dummy_hp,
+                &mut dummy_pia,
+                &cables,
+                &mut cable_actions,
+                &mut drag_state,
+                &mut dummy_suc,
+                &mut dummy_sc,
+                &mut dummy_selection,
+                &mut dummy_id,
+                &[],
+                &mut dummy_up,
+                &mut settings,
+            );
+            draw_module(
+                ui,
+                0,
+                &mut module,
+                Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 300.0)),
+                false,
+                &mut ctx,
+            );
+
+            if let Some(drag) = ctx.drag_state {
+                assert_eq!(drag.color, specific_color, "Dragged cable should preserve color");
+            } else {
+                panic!("Drag state should be present");
+            }
         });
     });
 }

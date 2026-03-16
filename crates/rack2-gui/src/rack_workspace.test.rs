@@ -203,8 +203,12 @@ fn test_cable_hover_and_drag() {
     // Output 0 is roughly at (30, 300)?
     // Let's just create a test that sets up `drag_state` manually to simulate dragging a cable,
     // and verify it renders the dragging cable.
-    app.workspace.drag_state =
-        Some(crate::types::DragState { from_module: 0, from_port: 0, from_is_input: false });
+    app.workspace.drag_state = Some(crate::types::DragState {
+        from_module: 0,
+        from_port: 0,
+        from_is_input: false,
+        color: "#f3374b".to_string(),
+    });
 
     tester.run_frame(&mut app, |ctx, app| {
         let mut input = eframe::egui::RawInput::default();

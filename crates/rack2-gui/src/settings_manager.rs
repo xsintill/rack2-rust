@@ -115,17 +115,7 @@ impl AppSettings {
         }
     }
 
-    pub fn peek_next_cable_color(&self) -> String {
-        if self.cable_colors.is_empty() {
-            return "#f3374b".to_string(); // fallback red
-        }
 
-        if self.cable_auto_rotate {
-            self.cable_colors[self.next_cable_color_index % self.cable_colors.len()].clone()
-        } else {
-            self.cable_colors[0].clone()
-        }
-    }
 
     pub fn hex_to_color(hex: &str) -> Option<Color32> {
         if hex.len() != 7 || !hex.starts_with('#') {

@@ -181,6 +181,7 @@ pub fn draw_module(
                                                     from_module: c.from_module as usize,
                                                     from_port: c.from_port as usize,
                                                     from_is_input: false,
+                                                    color: c.color.clone(),
                                                 });
                                             } else {
                                                 // No existing cable: do not start a new cable here on simple drag
@@ -235,7 +236,7 @@ pub fn draw_module(
                                                 && resp.hovered()
                                                 && !drag.from_is_input
                                             {
-                                                let color = ctx.settings.get_next_cable_color();
+                                                let color = drag.color.clone();
                                                 ctx.cable_actions.push(CableAction::Add(
                                                     drag.from_module as u32,
                                                     drag.from_port as u32,
@@ -439,6 +440,7 @@ pub fn draw_module(
                                                     from_module: c.to_module as usize,
                                                     from_port: c.to_port as usize,
                                                     from_is_input: true,
+                                                    color: c.color.clone(),
                                                 });
                                             } else {
                                                 // No existing cable: allow creating a new cable from output
@@ -446,6 +448,7 @@ pub fn draw_module(
                                                     from_module: i,
                                                     from_port: p,
                                                     from_is_input: false,
+                                                    color: ctx.settings.get_next_cable_color(),
                                                 });
                                             }
                                         }
@@ -497,7 +500,7 @@ pub fn draw_module(
                                                 && resp.hovered()
                                                 && drag.from_is_input
                                             {
-                                                let color = ctx.settings.get_next_cable_color();
+                                                let color = drag.color.clone();
                                                 ctx.cable_actions.push(CableAction::Add(
                                                     i as u32,
                                                     p as u32,

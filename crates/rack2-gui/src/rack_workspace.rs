@@ -578,8 +578,7 @@ impl RackWorkspace {
                             let p1_control = p1_control + sag;
                             let p2_control = p2_control + sag;
 
-                            let next_color_hex = settings.peek_next_cable_color();
-                            let mut color = AppSettings::hex_to_color(&next_color_hex)
+                            let mut color = AppSettings::hex_to_color(&drag.color)
                                 .unwrap_or(egui::Color32::from_rgb(220, 60, 60));
                             color = apply_brightness(color);
 
