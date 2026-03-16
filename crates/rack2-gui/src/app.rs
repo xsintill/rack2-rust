@@ -419,7 +419,7 @@ impl RackApp {
                 &mut engine,
                 &mut self.selection_manager,
                 &mut self.project_manager,
-                &self.settings,
+                &mut self.settings,
             );
         });
     }

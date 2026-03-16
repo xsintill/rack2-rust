@@ -154,7 +154,7 @@ impl RackWorkspace {
         engine: &mut Engine,
         selection_manager: &mut SelectionManager,
         project_manager: &mut ProjectManager,
-        settings: &AppSettings,
+        settings: &mut AppSettings,
     ) {
         let engine_guard = engine;
 
@@ -280,6 +280,7 @@ impl RackWorkspace {
                         show_tooltips: settings.show_tooltips,
                         rack_brightness: settings.rack_brightness,
                         halo_brightness: settings.halo_brightness,
+                        settings,
                     };
 
                     for (i, module) in engine_guard.modules_mut().iter_mut().enumerate() {
@@ -321,8 +322,8 @@ impl RackWorkspace {
                 // Handle actions
                 for action in cable_actions {
                     match action {
-                        CableAction::Add(fm, fp, tm, tp) => {
-                            engine_guard.add_cable(fm, fp, tm, tp);
+                        CableAction::Add(fm, fp, tm, tp, color) => {
+                            engine_guard.add_cable(fm, fp, tm, tp, color);
                         }
                         CableAction::Remove(idx) => {
                             engine_guard.remove_cable(idx);
@@ -383,11 +384,17 @@ impl RackWorkspace {
 
                     if let (Some(&p1), Some(&p2)) = (from_pos, to_pos) {
                         // Calculate base colors with opacity for cable, opaque for plugs
-                        let mut plug_color = egui::Color32::from_rgb(220, 60, 60);
+                        let base_color = AppSettings::hex_to_color(&cable.color)
+                            .unwrap_or(egui::Color32::from_rgb(220, 60, 60));
+                        let mut plug_color = base_color;
                         let opacity = settings.cable_opacity.powf(1.5);
                         let alpha = (opacity * 255.0).round() as u8;
-                        let mut cable_color =
-                            egui::Color32::from_rgba_unmultiplied(220, 60, 60, alpha);
+                        let mut cable_color = egui::Color32::from_rgba_unmultiplied(
+                            base_color.r(),
+                            base_color.g(),
+                            base_color.b(),
+                            alpha,
+                        );
 
                         let mut width = 4.0 * self.zoom; // Thicker cable
 
@@ -571,7 +578,9 @@ impl RackWorkspace {
                             let p1_control = p1_control + sag;
                             let p2_control = p2_control + sag;
 
-                            let mut color = egui::Color32::from_rgb(220, 60, 60);
+                            let next_color_hex = settings.peek_next_cable_color();
+                            let mut color = AppSettings::hex_to_color(&next_color_hex)
+                                .unwrap_or(egui::Color32::from_rgb(220, 60, 60));
                             color = apply_brightness(color);
 
                             let cubic_bezier = egui::epaint::CubicBezierShape::from_points_stroke(

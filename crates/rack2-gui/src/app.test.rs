@@ -329,7 +329,7 @@ fn test_app_methods_coverage() {
         engine.clear();
         engine.register_module(rack2_loader::create_module("Gain").unwrap());
         engine.register_module(rack2_loader::create_module("Gain").unwrap());
-        engine.add_cable(0, 0, 1, 0);
+        engine.add_cable(0, 0, 1, 0, "".to_string());
     }
     app.select_all();
     app.disconnect_selection();
@@ -343,7 +343,7 @@ fn test_app_methods_coverage() {
     // Test clear_cables
     {
         let mut engine = app.engine.lock().unwrap();
-        engine.add_cable(0, 0, 1, 0);
+        engine.add_cable(0, 0, 1, 0, "".to_string());
     }
     app.clear_cables();
     assert!(app.engine.lock().unwrap().cables().is_empty());

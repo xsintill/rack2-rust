@@ -52,7 +52,7 @@ impl PatchBuilder {
             "from_port": from_port,
             "to_module": to_mod,
             "to_port": to_port,
-            "color": [0.8, 0.8, 0.8, 1.0]
+            "color": "#cccccc"
         }));
         self
     }

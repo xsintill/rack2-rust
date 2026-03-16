@@ -1,9 +1,10 @@
 use eframe::egui;
 use rack2_core::graph::Cable;
+use crate::settings_manager::AppSettings;
 
 #[derive(Debug, Clone)]
 pub enum CableAction {
-    Add(u32, u32, u32, u32), // from_mod, from_port, to_mod, to_port
+    Add(u32, u32, u32, u32, String), // from_mod, from_port, to_mod, to_port, color
     Remove(usize),           // cable_index
 }
 
@@ -39,4 +40,5 @@ pub struct RenderContext<'a> {
     pub show_tooltips: bool,
     pub rack_brightness: f32,
     pub halo_brightness: f32,
+    pub settings: &'a mut AppSettings,
 }

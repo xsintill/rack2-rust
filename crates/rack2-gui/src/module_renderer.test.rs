@@ -1,4 +1,5 @@
 use super::*;
+use crate::settings_manager::AppSettings;
 use egui::{Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
 use rack2_core::graph::Cable;
 use rack2_plugin_api::Module;
@@ -67,6 +68,7 @@ fn create_render_ctx<'a>(
     is_dirty: &'a mut bool,
     visual_positions: &'a [(usize, usize)],
     undo_param_change: &'a mut Option<(usize, usize, f32)>,
+    settings: &'a mut AppSettings,
 ) -> RenderContext<'a> {
     RenderContext {
         zoom: 1.0,
@@ -86,6 +88,7 @@ fn create_render_ctx<'a>(
         show_tooltips: true,
         rack_brightness: 1.0,
         halo_brightness: 0.25,
+        settings,
     }
 }
 
@@ -110,6 +113,7 @@ fn test_draw_module_header_drag() {
             let mut dummy_id = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -124,6 +128,7 @@ fn test_draw_module_header_drag() {
                 &mut dummy_id,
                 &[(0, 0)],
                 &mut dummy_up,
+                &mut settings,
             );
             draw_module(
                 ui,
@@ -158,6 +163,7 @@ fn test_draw_module_header_drag() {
             let mut dummy_id = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -172,6 +178,7 @@ fn test_draw_module_header_drag() {
                 &mut dummy_id,
                 &[(0, 0)],
                 &mut dummy_up,
+                &mut settings,
             );
             draw_module(
                 ui,
@@ -201,6 +208,7 @@ fn test_draw_module_header_drag() {
             let mut dummy_id = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
             let mut ctx = create_render_ctx(
                 &mut module_drag,
                 &mut dummy_pl,
@@ -215,6 +223,7 @@ fn test_draw_module_header_drag() {
                 &mut dummy_id,
                 &[(0, 0)],
                 &mut dummy_up,
+                &mut settings,
             );
             draw_module(
                 ui,
@@ -251,6 +260,7 @@ fn test_draw_module_cable_interactions() {
             let mut dummy_id = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut port_locations,
@@ -265,6 +275,7 @@ fn test_draw_module_cable_interactions() {
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
+                &mut settings,
             );
             ctx.show_tooltips = true;
             draw_module(
@@ -287,7 +298,13 @@ fn test_draw_module_cable_interactions() {
 
     // Frame 2: Remove Cable from Output
     // Existing cable from Output 0 -> Module 1 Input 0
-    let cables = vec![Cable { from_module: 0, from_port: 0, to_module: 1, to_port: 0 }];
+    let cables = vec![Cable {
+        from_module: 0,
+        from_port: 0,
+        to_module: 1,
+        to_port: 0,
+        color: "".to_string(),
+    }];
 
     let mut input = RawInput::default();
     input.events.push(Event::PointerMoved(out_port_pos));
@@ -314,6 +331,7 @@ fn test_draw_module_cable_interactions() {
             let mut dummy_id = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -328,6 +346,7 @@ fn test_draw_module_cable_interactions() {
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
+                &mut settings,
             );
             draw_module(
                 ui,
@@ -337,11 +356,6 @@ fn test_draw_module_cable_interactions() {
                 false,
                 &mut ctx,
             );
-
-            // If drag started, we should see a remove action and a drag state
-            // Note: egui might need another frame for drag detection depending on threshold.
-            // But let's check if it happened.
-            // If not, we might need another frame.
         });
     });
 
@@ -362,6 +376,7 @@ fn test_draw_module_cable_interactions() {
             let mut dummy_id = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -376,6 +391,7 @@ fn test_draw_module_cable_interactions() {
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
+                &mut settings,
             );
             draw_module(
                 ui,
@@ -414,7 +430,13 @@ fn test_draw_module_cable_interactions() {
     });
 
     // Cable connecting Module 1 Output 0 -> Module 0 Input 0
-    let cables2 = vec![Cable { from_module: 1, from_port: 0, to_module: 0, to_port: 0 }];
+    let cables2 = vec![Cable {
+        from_module: 1,
+        from_port: 0,
+        to_module: 0,
+        to_port: 0,
+        color: "".to_string(),
+    }];
 
     let _ = ctx.run(input, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -430,6 +452,7 @@ fn test_draw_module_cable_interactions() {
             let mut dummy_id = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -444,6 +467,7 @@ fn test_draw_module_cable_interactions() {
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
+                &mut settings,
             );
             draw_module(
                 ui,
@@ -481,6 +505,7 @@ fn test_draw_module_params() {
             let mut dummy_id = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -495,6 +520,7 @@ fn test_draw_module_params() {
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
+                &mut settings,
             );
             ctx.show_tooltips = true;
             draw_module(
@@ -530,6 +556,7 @@ fn test_draw_module_params() {
             let mut dummy_id = false;
             let mut undo_param_change = None;
             let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -544,6 +571,7 @@ fn test_draw_module_params() {
                 &mut dummy_id,
                 &[],
                 &mut undo_param_change,
+                &mut settings,
             );
             draw_module(
                 ui,
@@ -576,6 +604,7 @@ fn test_draw_module_params() {
             let mut is_dirty = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -590,6 +619,7 @@ fn test_draw_module_params() {
                 &mut is_dirty,
                 &[],
                 &mut dummy_up,
+                &mut settings,
             );
             draw_module(
                 ui,
@@ -625,6 +655,7 @@ fn test_draw_module_ports() {
             let mut dummy_id = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut port_locations,
@@ -639,6 +670,7 @@ fn test_draw_module_ports() {
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
+                &mut settings,
             );
             draw_module(
                 ui,
@@ -672,6 +704,7 @@ fn test_draw_module_ports() {
             let mut dummy_id = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -686,6 +719,7 @@ fn test_draw_module_ports() {
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
+                &mut settings,
             );
             draw_module(
                 ui,
@@ -701,7 +735,13 @@ fn test_draw_module_ports() {
     });
 
     // Frame 3: Press Input (Remove Cable)
-    let cables = vec![Cable { from_module: 1, from_port: 0, to_module: 0, to_port: 0 }];
+    let cables = vec![Cable {
+        from_module: 1,
+        from_port: 0,
+        to_module: 0,
+        to_port: 0,
+        color: "".to_string(),
+    }];
     let mut input = RawInput::default();
     input.events.push(Event::PointerButton {
         pos: port_pos,
@@ -723,6 +763,7 @@ fn test_draw_module_ports() {
             let mut dummy_id = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -737,6 +778,7 @@ fn test_draw_module_ports() {
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
+                &mut settings,
             );
             draw_module(
                 ui,
@@ -766,6 +808,7 @@ fn test_draw_module_ports() {
             let mut dummy_id = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -780,6 +823,7 @@ fn test_draw_module_ports() {
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
+                &mut settings,
             );
             draw_module(
                 ui,
@@ -818,6 +862,7 @@ fn test_draw_module_ports() {
             let mut dummy_id = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -832,6 +877,7 @@ fn test_draw_module_ports() {
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
+                &mut settings,
             );
             draw_module(
                 ui,
@@ -865,6 +911,7 @@ fn test_draw_module_is_dragged_and_bypassed() {
             let mut dummy_id = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -879,6 +926,7 @@ fn test_draw_module_is_dragged_and_bypassed() {
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
+                &mut settings,
             );
             draw_module(
                 ui,
@@ -910,6 +958,7 @@ fn test_draw_module_selected_overlay() {
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
             dummy_selection.insert(0);
+            let mut settings = AppSettings::default();
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
                 &mut dummy_pl,
@@ -924,6 +973,7 @@ fn test_draw_module_selected_overlay() {
                 &mut dummy_id,
                 &[],
                 &mut dummy_up,
+                &mut settings,
             );
             draw_module(
                 ui,

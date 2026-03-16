@@ -61,7 +61,7 @@ fn test_graph_default() {
 
 #[test]
 fn test_cable() {
-    let c = Cable { from_module: 1, from_port: 0, to_module: 2, to_port: 0 };
+    let c = Cable { from_module: 1, from_port: 0, to_module: 2, to_port: 0, color: "".to_string() };
     assert_eq!(c.from_module, 1);
 }
 

@@ -124,7 +124,7 @@ fn test_remove_module() {
     engine.register_module(Box::new(MockModule::new(10))); // 1
     engine.register_module(Box::new(MockModule::new(10))); // 2
 
-    engine.add_cable(0, 0, 2, 0);
+    engine.add_cable(0, 0, 2, 0, "".to_string());
     assert_eq!(engine.cables().len(), 1);
 
     engine.remove_module(1);
@@ -154,7 +154,7 @@ fn test_process_block_cables() {
         }
     }
 
-    engine.add_cable(0, 0, 1, 0);
+    engine.add_cable(0, 0, 1, 0, "".to_string());
 
     engine.process_block();
 
@@ -176,7 +176,7 @@ fn test_bypass() {
     assert!(engine.is_bypassed(0));
 
     // Connect Source Output 0 to Target Input 0
-    engine.add_cable(1, 0, 0, 0);
+    engine.add_cable(1, 0, 0, 0, "".to_string());
 
     // Set Source Output
     if let Some(m) = engine.get_module_mut(1) {
@@ -206,7 +206,7 @@ fn test_audio_output() {
     engine.set_audio_output_module(0);
 
     // Connect Source Output 0 to Audio Out Input 0
-    engine.add_cable(1, 0, 0, 0);
+    engine.add_cable(1, 0, 0, 0, "".to_string());
 
     // Set Source Output
     if let Some(m) = engine.get_module_mut(1) {
@@ -225,7 +225,7 @@ fn test_audio_output() {
 fn test_clear() {
     let mut engine = Engine::new(Graph::default(), Patch::default());
     engine.register_module(Box::new(MockModule::new(10)));
-    engine.add_cable(0, 0, 0, 1);
+    engine.add_cable(0, 0, 0, 1, "".to_string());
 
     engine.clear();
 
@@ -257,7 +257,7 @@ fn test_modules_access() {
 fn test_remove_cable() {
     let mut engine = Engine::new(Graph::default(), Patch::default());
     engine.register_module(Box::new(MockModule::new(10)));
-    engine.add_cable(0, 0, 0, 1);
+    engine.add_cable(0, 0, 0, 1, "".to_string());
     assert_eq!(engine.cables().len(), 1);
 
     engine.remove_cable(0);
@@ -268,7 +268,7 @@ fn test_remove_cable() {
 fn test_clear_cables() {
     let mut engine = Engine::new(Graph::default(), Patch::default());
     engine.register_module(Box::new(MockModule::new(10)));
-    engine.add_cable(0, 0, 0, 1);
+    engine.add_cable(0, 0, 0, 1, "".to_string());
 
     engine.clear_cables();
     assert_eq!(engine.cables().len(), 0);
@@ -355,7 +355,7 @@ fn test_remove_module_audio_output_update() {
     // Case 1: Audio output is module 1.
     engine.set_audio_output_module(1);
     // Connect Source (3) to Module 1 (Input 0)
-    engine.add_cable(3, 0, 1, 0);
+    engine.add_cable(3, 0, 1, 0, "".to_string());
 
     // Remove module 0.
     // Module 1 becomes 0. Source (3) becomes 2.
@@ -382,14 +382,14 @@ fn test_process_block_cable_order_and_invalid() {
     engine.register_module(Box::new(MockModule::new(10))); // 1
 
     // 1->0 (reverse order)
-    engine.add_cable(1, 0, 0, 0);
+    engine.add_cable(1, 0, 0, 0, "".to_string());
 
     // Self connection (should be ignored)
-    engine.add_cable(0, 1, 0, 1);
+    engine.add_cable(0, 1, 0, 1, "".to_string());
 
     // Invalid connection (to non-existent module)
-    engine.add_cable(0, 0, 99, 0);
-    engine.add_cable(99, 0, 0, 0);
+    engine.add_cable(0, 0, 99, 0, "".to_string());
+    engine.add_cable(99, 0, 0, 0, "".to_string());
 
     // Set output of 1
     if let Some(m) = engine.get_module_mut(1) {
@@ -532,7 +532,7 @@ fn test_process_block_bypass_edge_cases() {
 
     engine.set_audio_output_module(0);
     engine.set_bypassed(0, true);
-    engine.add_cable(1, 0, 0, 0);
+    engine.add_cable(1, 0, 0, 0, "".to_string());
 
     let out = engine.process_block();
     assert_eq!(out[0], 0.0); // Bypassed audio output should produce silence
@@ -544,7 +544,7 @@ fn test_process_block_bypass_edge_cases() {
     engine.register_module(Box::new(MockModuleSource::new(0.5))); // 1 (Source)
 
     engine.set_bypassed(0, true);
-    engine.add_cable(1, 0, 0, 0); // Source -> Asym Input 0
+    engine.add_cable(1, 0, 0, 0, "".to_string()); // Source -> Asym Input 0
 
     // Set output 1 of Asym (unconnected) to 0.9 (trash) to ensure it gets cleared or stays 0
     if let Some(m) = engine.get_module_mut(0) {
@@ -561,16 +561,7 @@ fn test_process_block_bypass_edge_cases() {
             assert_eq!(buf[0], 0.5);
         }
         // Output 1 should be zeroed (because no input 1)
-        // Note: Engine bypass logic might zero unconnected outputs or leave them.
-        // If the implementation clears outputs before bypass copy, it will be 0.
-        // Let's assume standard behavior is to zero out or at least not copy trash.
-        // If this fails, we check the implementation.
         if let Some(buf) = m.get_output_buffer(1) {
-            // In many implementations, bypassed module processing is skipped,
-            // but the engine does the copying.
-            // If input 1 doesn't exist, it copies 0.0?
-            // Or does it leave it?
-            // Let's expect 0.0 for now.
             assert_eq!(buf[0], 0.0);
         }
     }
@@ -582,20 +573,12 @@ fn test_process_block_bypass_edge_cases() {
     engine.register_module(Box::new(MockModuleSource::new(0.5))); // 1 (Source)
 
     engine.set_bypassed(0, true);
-    engine.add_cable(1, 0, 0, 0);
+    engine.add_cable(1, 0, 0, 0, "".to_string());
 
     engine.process_block();
 
     if let Some(m) = engine.get_module_mut(0) {
-        // Output buffer (len 32) != Input buffer (len 64)
-        // Bypass copy should fail (or copy min len), and output might be partial or 0.
-        // If it copies min len, it would be 0.5.
-        // But let's see what the implementation does.
-        // Previous test expected 0.0.
         if let Some(buf) = m.get_output_buffer(0) {
-            // If copy happens with min len, it will be 0.5.
-            // If it checks len equality, it might skip.
-            // I'll assume 0.0 based on previous expectation, but be ready to adjust.
             assert_eq!(buf[0], 0.0);
         }
     }
@@ -652,7 +635,7 @@ fn test_zero_channels_cable() {
     engine.register_module(Box::new(MockModuleZeroChannels {})); // 0 (Source)
     engine.register_module(Box::new(MockModule::new(10))); // 1 (Dest)
 
-    engine.add_cable(0, 0, 1, 0);
+    engine.add_cable(0, 0, 1, 0, "".to_string());
 
     engine.process_block();
     // Should run without panic, covering channels == 0 path
@@ -813,7 +796,7 @@ fn test_coverage_edge_cases() {
 
     // Cable where to_module < index
     // Remove 1. Cable 2->0.
-    engine.add_cable(2, 0, 0, 0);
+    engine.add_cable(2, 0, 0, 0, "".to_string());
 
     // Audio output < index
     // Audio output 0. Remove 1.
@@ -837,7 +820,7 @@ fn test_coverage_edge_cases() {
 
     // Cable to invalid port (returns None for buffer)
     // MockModule has 2 inputs. Connect to input 5.
-    engine.add_cable(0, 0, 1, 5);
+    engine.add_cable(0, 0, 1, 5, "".to_string());
 
     engine.process_block();
     // Should run without panic

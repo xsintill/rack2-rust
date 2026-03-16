@@ -929,8 +929,119 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             );
 
             // Cable colors
-            ui.menu_button(RichText::new("Cable colors").color(Color32::RED), |ui| {
-                ui.label(RichText::new("Colors...").color(Color32::RED));
+            ui.menu_button("Cable colors", |ui| {
+                enum Action {
+                    MoveUp(usize),
+                    MoveDown(usize),
+                    Delete(usize),
+                    NewAbove(usize, String),
+                    NewBelow(usize, String),
+                    Reset,
+                }
+                let mut action = None;
+
+                let count = app.settings.cable_colors.len();
+                for i in 0..count {
+                    // Ensure label exists in vector
+                    if i >= app.settings.cable_labels.len() {
+                        app.settings.cable_labels.resize(i + 1, String::new());
+                    }
+
+                    let color_hex = &app.settings.cable_colors[i];
+                    let mut color = AppSettings::hex_to_color(color_hex).unwrap_or(Color32::WHITE);
+
+                    let label = &app.settings.cable_labels[i];
+                    let display_label =
+                        if label.is_empty() { format!("Color #{}", i + 1) } else { label.clone() };
+
+                    ui.horizontal(|ui| {
+                        let (rect, _resp) =
+                            ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+                        ui.painter().circle_filled(rect.center(), 5.0, color);
+
+                        ui.menu_button(display_label, |ui| {
+                            ui.label("Set label:");
+                            if ui.text_edit_singleline(&mut app.settings.cable_labels[i]).changed()
+                            {
+                                app.settings.save(app.project_manager.user_dir_override.as_ref());
+                            }
+
+                            ui.horizontal(|ui| {
+                                ui.label("Set color:");
+                                if ui.color_edit_button_srgba(&mut color).changed() {
+                                    app.settings.cable_colors[i] = AppSettings::color_to_hex(color);
+                                    app.settings
+                                        .save(app.project_manager.user_dir_override.as_ref());
+                                }
+                            });
+
+                            let current_hex = app.settings.cable_colors[i].clone();
+
+                            if ui.button("New color above").clicked() {
+                                action = Some(Action::NewAbove(i, current_hex.clone()));
+                                ui.close_menu();
+                            }
+                            if ui.button("New color below").clicked() {
+                                action = Some(Action::NewBelow(i, current_hex.clone()));
+                                ui.close_menu();
+                            }
+                            if ui.add_enabled(i > 0, Button::new("Move up")).clicked() {
+                                action = Some(Action::MoveUp(i));
+                                ui.close_menu();
+                            }
+                            if ui.add_enabled(i + 1 < count, Button::new("Move down")).clicked() {
+                                action = Some(Action::MoveDown(i));
+                                ui.close_menu();
+                            }
+                            if ui.add_enabled(count > 1, Button::new("Delete")).clicked() {
+                                action = Some(Action::Delete(i));
+                                ui.close_menu();
+                            }
+                        });
+                    });
+                }
+
+                ui.separator();
+                if ui.checkbox(&mut app.settings.cable_auto_rotate, "Auto-rotate colors").clicked()
+                {
+                    app.settings.save(app.project_manager.user_dir_override.as_ref());
+                }
+
+                if ui.button("Restore factory colors").clicked() {
+                    action = Some(Action::Reset);
+                    ui.close_menu();
+                }
+
+                if let Some(act) = action {
+                    match act {
+                        Action::MoveUp(i) => {
+                            app.settings.cable_colors.swap(i, i - 1);
+                            app.settings.cable_labels.swap(i, i - 1);
+                        }
+                        Action::MoveDown(i) => {
+                            app.settings.cable_colors.swap(i, i + 1);
+                            app.settings.cable_labels.swap(i, i + 1);
+                        }
+                        Action::Delete(i) => {
+                            app.settings.cable_colors.remove(i);
+                            if i < app.settings.cable_labels.len() {
+                                app.settings.cable_labels.remove(i);
+                            }
+                        }
+                        Action::NewAbove(i, color) => {
+                            app.settings.cable_colors.insert(i, color);
+                            app.settings.cable_labels.insert(i, String::new());
+                        }
+                        Action::NewBelow(i, color) => {
+                            app.settings.cable_colors.insert(i + 1, color);
+                            app.settings.cable_labels.insert(i + 1, String::new());
+                        }
+                        Action::Reset => {
+                            app.settings.reset_cables();
+                        }
+                    }
+                    app.settings.save(app.project_manager.user_dir_override.as_ref());
+                }
             });
 
             ui.separator();

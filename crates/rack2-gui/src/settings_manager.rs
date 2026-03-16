@@ -23,6 +23,28 @@ pub struct AppSettings {
     pub rack_brightness: f32,
     #[serde(default = "default_halo_brightness")]
     pub halo_brightness: f32,
+    #[serde(default = "default_cable_colors")]
+    pub cable_colors: Vec<String>,
+    #[serde(default)]
+    pub cable_labels: Vec<String>,
+    #[serde(default = "default_cable_auto_rotate")]
+    pub cable_auto_rotate: bool,
+    #[serde(skip)]
+    pub next_cable_color_index: usize,
+}
+
+fn default_cable_colors() -> Vec<String> {
+    vec![
+        "#f3374b".to_string(), // red
+        "#ffb437".to_string(), // yellow
+        "#00b56e".to_string(), // green
+        "#3695ef".to_string(), // blue
+        "#8b4ade".to_string(), // purple
+    ]
+}
+
+fn default_cable_auto_rotate() -> bool {
+    true
 }
 
 fn default_cable_opacity() -> f32 {
@@ -69,11 +91,62 @@ impl Default for AppSettings {
             cable_tension: 0.5,
             rack_brightness: 1.0,
             halo_brightness: 0.25,
+            cable_colors: default_cable_colors(),
+            cable_labels: Vec::new(),
+            cable_auto_rotate: default_cable_auto_rotate(),
+            next_cable_color_index: 0,
         }
     }
 }
 
 impl AppSettings {
+    pub fn get_next_cable_color(&mut self) -> String {
+        if self.cable_colors.is_empty() {
+            return "#f3374b".to_string(); // fallback red
+        }
+
+        if self.cable_auto_rotate {
+            let color = self.cable_colors[self.next_cable_color_index % self.cable_colors.len()].clone();
+            self.next_cable_color_index = (self.next_cable_color_index + 1) % self.cable_colors.len();
+            color
+        } else {
+            // When not auto-rotating, use the top color
+            self.cable_colors[0].clone()
+        }
+    }
+
+    pub fn peek_next_cable_color(&self) -> String {
+        if self.cable_colors.is_empty() {
+            return "#f3374b".to_string(); // fallback red
+        }
+
+        if self.cable_auto_rotate {
+            self.cable_colors[self.next_cable_color_index % self.cable_colors.len()].clone()
+        } else {
+            self.cable_colors[0].clone()
+        }
+    }
+
+    pub fn hex_to_color(hex: &str) -> Option<Color32> {
+        if hex.len() != 7 || !hex.starts_with('#') {
+            return None;
+        }
+        let r = u8::from_str_radix(&hex[1..3], 16).ok()?;
+        let g = u8::from_str_radix(&hex[3..5], 16).ok()?;
+        let b = u8::from_str_radix(&hex[5..7], 16).ok()?;
+        Some(Color32::from_rgb(r, g, b))
+    }
+
+    pub fn color_to_hex(color: Color32) -> String {
+        format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b())
+    }
+
+    pub fn reset_cables(&mut self) {
+        self.cable_colors = default_cable_colors();
+        self.cable_labels = Vec::new();
+        self.cable_auto_rotate = default_cable_auto_rotate();
+    }
+
     pub fn get_default_user_dir() -> Option<PathBuf> {
         UserDirs::new()
             .map(|dirs| dirs.document_dir().unwrap_or(dirs.home_dir()).join("rack2-rust"))

@@ -81,6 +81,8 @@ pub mod graph {
         pub from_port: PortId,
         pub to_module: ModuleId,
         pub to_port: PortId,
+        #[serde(default)]
+        pub color: String,
     }
 
     #[derive(Debug, Default, Clone)]

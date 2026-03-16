@@ -165,8 +165,8 @@ impl Engine {
         }
     }
 
-    pub fn add_cable(&mut self, from_module: u32, from_port: u32, to_module: u32, to_port: u32) {
-        self.graph.cables.push(Cable { from_module, from_port, to_module, to_port });
+    pub fn add_cable(&mut self, from_module: u32, from_port: u32, to_module: u32, to_port: u32, color: String) {
+        self.graph.cables.push(Cable { from_module, from_port, to_module, to_port, color });
     }
 
     pub fn remove_cable(&mut self, index: usize) {

@@ -37,7 +37,7 @@ fn test_edit_menu_actions_extended() {
 
     {
         let mut engine = app.engine.lock().unwrap();
-        engine.add_cable(0, 0, 1, 0);
+        engine.add_cable(0, 0, 1, 0, "".to_string());
     }
     app.select_all();
     assert!(tester.click(&mut app, "Edit"));
@@ -131,14 +131,10 @@ fn test_red_items_interaction() {
     let mut tester = GuiTester::new();
 
     assert!(tester.click(&mut app, "View"));
-    assert!(tester.click(&mut app, "Cable colors"));
-    assert!(tester.exists(&mut app, "Colors..."));
-
-    tester.click(&mut app, "View");
-
-    assert!(tester.click(&mut app, "View"));
     assert!(tester.click(&mut app, "Knob mode"));
     assert!(tester.exists(&mut app, "Linear"));
+
+    tester.click(&mut app, "View"); // Close View menu to reset state for next assertions
 
     assert!(tester.click(&mut app, "Engine"));
     assert!(tester.click(&mut app, "Performance meters"));
@@ -230,7 +226,7 @@ fn test_edit_menu_duplicate_with_cables() {
         let mut engine = app.engine.lock().unwrap();
         engine.register_module(Box::new(rack2_dsp::amp::Gain::new(1.0)));
         engine.register_module(Box::new(rack2_dsp::amp::Gain::new(1.0)));
-        engine.add_cable(0, 0, 1, 0);
+        engine.add_cable(0, 0, 1, 0, "".to_string());
     }
     app.selection_manager.selected_modules.insert(0);
     app.selection_manager.selected_modules.insert(1);
@@ -698,7 +694,7 @@ fn test_clear_cables() {
         let mut engine = app.engine.lock().unwrap();
         engine.register_module(Box::new(rack2_dsp::amp::Gain::new(1.0)));
         engine.register_module(Box::new(rack2_dsp::amp::Gain::new(1.0)));
-        engine.add_cable(0, 0, 1, 0);
+        engine.add_cable(0, 0, 1, 0, "".to_string());
     }
     assert!(!app.engine.lock().unwrap().cables().is_empty());
     assert!(tester.click(&mut app, "Edit"));
@@ -895,5 +891,55 @@ fn test_view_menu_sliders_drag() {
         assert!(app.settings.cable_opacity > 0.5);
     } else {
         panic!("Cable opacity slider not found");
+    }
+}
+
+#[test]
+fn test_cable_colors_menu() {
+    let mut app = create_test_app();
+    let mut tester = GuiTester::new();
+
+    // Open Cable colors menu
+    assert!(tester.click(&mut app, "View"));
+    assert!(tester.click(&mut app, "Cable colors"));
+
+    // Check factory colors presence (by default 5 colors)
+    assert!(tester.exists(&mut app, "Color #1"));
+    assert!(tester.exists(&mut app, "Color #5"));
+
+    // Check Auto-rotate
+    assert!(tester.exists(&mut app, "Auto-rotate colors"));
+
+    // Check Restore factory
+    assert!(tester.exists(&mut app, "Restore factory colors"));
+
+    // Test entering a color submenu
+    assert!(tester.click(&mut app, "Color #1"));
+    assert!(tester.exists(&mut app, "Set label:"));
+    assert!(tester.exists(&mut app, "Set color:"));
+    assert!(tester.exists(&mut app, "New color above"));
+    assert!(tester.exists(&mut app, "New color below"));
+    assert!(tester.exists(&mut app, "Move up"));
+    assert!(tester.exists(&mut app, "Move down"));
+    assert!(tester.exists(&mut app, "Delete"));
+
+    // Test interaction: New color below
+    // Note: click returns true if it found and clicked the element.
+    // However, clicking an action usually closes the menu, so we check app state.
+    if tester.click(&mut app, "New color below") {
+        // Should have 6 colors now
+        assert_eq!(app.settings.cable_colors.len(), 6);
+        assert_eq!(app.settings.cable_labels.len(), 6);
+    }
+
+    // Re-open and delete
+    assert!(tester.click(&mut app, "View"));
+    assert!(tester.click(&mut app, "Cable colors"));
+    // The previous action closed the menu, so we start over.
+    // We inserted a new color below #1. So #2 is the new one (duplicate of #1).
+    // The menu items are recreated.
+    if tester.click(&mut app, "Color #2") {
+        assert!(tester.click(&mut app, "Delete"));
+        assert_eq!(app.settings.cable_colors.len(), 5);
     }
 }

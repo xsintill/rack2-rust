@@ -235,11 +235,13 @@ pub fn draw_module(
                                                 && resp.hovered()
                                                 && !drag.from_is_input
                                             {
+                                                let color = ctx.settings.get_next_cable_color();
                                                 ctx.cable_actions.push(CableAction::Add(
                                                     drag.from_module as u32,
                                                     drag.from_port as u32,
                                                     i as u32,
                                                     p as u32,
+                                                    color,
                                                 ));
                                                 dropped = true;
                                                 *ctx.drag_success = true;
@@ -495,11 +497,13 @@ pub fn draw_module(
                                                 && resp.hovered()
                                                 && drag.from_is_input
                                             {
+                                                let color = ctx.settings.get_next_cable_color();
                                                 ctx.cable_actions.push(CableAction::Add(
                                                     i as u32,
                                                     p as u32,
                                                     drag.from_module as u32,
                                                     drag.from_port as u32,
+                                                    color,
                                                 ));
                                                 dropped = true;
                                                 *ctx.drag_success = true;

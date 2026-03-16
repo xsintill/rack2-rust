@@ -84,7 +84,7 @@ pub fn load_from_json_offset(
     for cable in &patch.cables {
         let src_idx = id_map.get(&cable.from_module).ok_or("Cable source module not found")?;
         let dst_idx = id_map.get(&cable.to_module).ok_or("Cable dest module not found")?;
-        engine.add_cable(*src_idx as u32, cable.from_port, *dst_idx as u32, cable.to_port);
+        engine.add_cable(*src_idx as u32, cable.from_port, *dst_idx as u32, cable.to_port, cable.color.clone());
     }
 
     Ok(())
@@ -118,10 +118,10 @@ pub fn load_default_patch(engine: &mut Engine) -> Result<(), String> {
     engine.set_audio_output_module(out_id);
 
     // 4. Connect Sine Output 0 -> Gain Input 0
-    engine.add_cable(osc_id as u32, 0, gain_id as u32, 0);
+    engine.add_cable(osc_id as u32, 0, gain_id as u32, 0, "#f3374b".to_string());
 
     // 5. Connect Gain Output 0 -> AudioOutput Input 0
-    engine.add_cable(gain_id as u32, 0, out_id as u32, 0);
+    engine.add_cable(gain_id as u32, 0, out_id as u32, 0, "#f3374b".to_string());
 
     Ok(())
 }

@@ -59,7 +59,7 @@ fn test_draw_cables_coverage() {
         // Add cable between them
         // Gain module: input (0, true, 0), output (0, false, 0)
         // Connect output of 0 to input of 1
-        engine.add_cable(0, 0, 1, 0);
+        engine.add_cable(0, 0, 1, 0, "".to_string());
     }
 
     // Set tension to something non-default to test that path
@@ -169,7 +169,7 @@ fn test_cable_hover_and_drag() {
         engine.register_module(rack2_loader::create_module("Gain").unwrap());
         engine.set_module_position(1, 0, 10); // Row 0, HP 10 (Right side)
 
-        engine.add_cable(0, 0, 1, 0);
+        engine.add_cable(0, 0, 1, 0, "".to_string());
     }
 
     // We need to find where the cable is.
