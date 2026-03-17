@@ -332,3 +332,38 @@ fn test_module_drag_drop() {
     assert_eq!(pos.0, 0); // Row
     assert!(pos.1 > 0); // HP > 0
 }
+
+#[test]
+fn test_drop_cable_invalid_location() {
+    use crate::test_utils::{create_test_app, GuiTester};
+    use eframe::egui::{PointerButton, Pos2};
+
+    let mut app = create_test_app();
+    let mut tester = GuiTester::new();
+
+    // 1. Setup a dragging state (as if we started dragging a cable)
+    app.workspace.drag_state = Some(crate::types::DragState {
+        from_module: 0,
+        from_port: 0,
+        from_is_input: false,
+        color: "#f3374b".to_string(),
+    });
+    app.workspace.drag_success = false;
+
+    // 2. Simulate releasing the mouse button at a random location (not over a port)
+    tester.run_frame(&mut app, |ctx, app| {
+        let mut input = eframe::egui::RawInput::default();
+        input.events.push(eframe::egui::Event::PointerButton {
+            pos: Pos2::new(500.0, 500.0), // Far away from any module
+            button: PointerButton::Primary,
+            pressed: false, // Release
+            modifiers: Default::default(),
+        });
+        ctx.begin_frame(input);
+        app.update_ui(ctx);
+    });
+
+    // 3. Assert drag_state is None
+    assert!(app.workspace.drag_state.is_none());
+    assert!(!app.workspace.drag_success);
+}

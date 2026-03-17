@@ -5,6 +5,10 @@ use rack2_engine::Engine;
 use rand::Rng;
 use std::collections::{HashMap, HashSet};
 
+#[cfg(test)]
+#[path = "selection_manager.test.rs"]
+mod tests;
+
 #[derive(Default)]
 pub struct SelectionManager {
     pub selected_modules: HashSet<usize>,
@@ -196,6 +200,20 @@ impl SelectionManager {
         project_manager: &mut ProjectManager,
         undo_manager: &mut UndoManager,
     ) -> String {
+        if let Some(cable_idx) = self.selected_cable {
+            // Push undo state
+            {
+                let patch = engine.to_patch();
+                if let Ok(json) = serde_json::to_string(&patch) {
+                    undo_manager.push_state(json, "delete cable".to_string());
+                }
+            }
+            engine.remove_cable(cable_idx);
+            self.selected_cable = None;
+            project_manager.is_dirty = true;
+            return "Deleted cable".to_string();
+        }
+
         if self.selected_modules.is_empty() {
             return "No selection to delete".to_string();
         }

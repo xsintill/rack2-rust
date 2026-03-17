@@ -331,6 +331,12 @@ impl RackWorkspace {
                     }
                 }
 
+                // Handle Global Cable Drop (Release outside of port)
+                if self.drag_state.is_some() && ui.input(|i| i.pointer.any_released()) && !self.drag_success {
+                    // Dropped outside a valid port -> Remove the cable (stop dragging)
+                    self.drag_state = None;
+                }
+
                 // Handle Module Drop
                 let mut drop_action = None;
                 if let Some(drag) = self.module_drag.as_ref() {

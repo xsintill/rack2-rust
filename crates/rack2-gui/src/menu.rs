@@ -569,7 +569,7 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             // Delete
             if ui
                 .add_enabled(
-                    enabled,
+                    enabled || app.selection_manager.selected_cable.is_some(),
                     Button::new("Delete").wrap(false).shortcut_text("Backspace/Delete"),
                 )
                 .clicked()
