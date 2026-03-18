@@ -3,6 +3,17 @@ use eframe::egui::{self, Color32};
 use std::fs;
 use std::path::PathBuf;
 
+#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq, Debug)]
+pub enum KnobMode {
+    Linear,
+    RotaryAbsolute,
+    RotaryRelative,
+}
+
+fn default_knob_mode() -> KnobMode {
+    KnobMode::Linear
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 pub struct AppSettings {
     #[serde(default)]
@@ -31,6 +42,8 @@ pub struct AppSettings {
     pub cable_auto_rotate: bool,
     #[serde(default = "default_lock_cursor_while_dragging")]
     pub lock_cursor_while_dragging: bool,
+    #[serde(default = "default_knob_mode")]
+    pub knob_mode: KnobMode,
     #[serde(skip)]
     pub next_cable_color_index: usize,
 }
@@ -101,6 +114,7 @@ impl Default for AppSettings {
             cable_labels: Vec::new(),
             cable_auto_rotate: default_cable_auto_rotate(),
             lock_cursor_while_dragging: default_lock_cursor_while_dragging(),
+            knob_mode: default_knob_mode(),
             next_cable_color_index: 0,
         }
     }

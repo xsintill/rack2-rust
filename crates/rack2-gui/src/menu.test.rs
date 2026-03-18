@@ -55,12 +55,20 @@ fn test_view_fullscreen() {
 
 #[test]
 fn test_knob_mode_submenu() {
+    use crate::settings_manager::KnobMode;
     let mut app = create_test_app();
     let mut tester = GuiTester::new();
     assert!(tester.click(&mut app, "View"));
     assert!(tester.exists(&mut app, "Knob mode"));
     if tester.click(&mut app, "Knob mode") {
         assert!(tester.exists(&mut app, "Linear"));
+        assert!(tester.exists(&mut app, "Rotary (Absolute)"));
+        assert!(tester.exists(&mut app, "Rotary (Relative)"));
+
+        // Select Rotary Absolute
+        if tester.click(&mut app, "Rotary (Absolute)") {
+            assert_eq!(app.settings.knob_mode, KnobMode::RotaryAbsolute);
+        }
     }
 }
 

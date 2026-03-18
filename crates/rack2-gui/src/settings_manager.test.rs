@@ -21,6 +21,31 @@ fn test_settings_load_invalid() {
 }
 
 #[test]
+fn test_settings_knob_mode() {
+    use crate::settings_manager::{AppSettings, KnobMode};
+    
+    // Test default
+    let default_settings = AppSettings::default();
+    assert_eq!(default_settings.knob_mode, KnobMode::Linear);
+    
+    // Test serialization
+    let temp_dir = std::env::temp_dir().join("rack2_test_settings_knob");
+    let _ = std::fs::create_dir_all(&temp_dir);
+    let settings_path = temp_dir.join("settings.json");
+    
+    let settings = AppSettings {
+        knob_mode: KnobMode::RotaryRelative,
+        ..Default::default()
+    };
+    settings.save(Some(&temp_dir));
+    
+    let loaded = AppSettings::load_from_path(&settings_path);
+    assert_eq!(loaded.knob_mode, KnobMode::RotaryRelative);
+    
+    let _ = std::fs::remove_dir_all(&temp_dir);
+}
+
+#[test]
 fn test_settings_save_and_load() {
     use crate::settings_manager::AppSettings;
     

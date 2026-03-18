@@ -1,3 +1,4 @@
+use crate::settings_manager::KnobMode;
 use crate::types::{CableAction, DragState, ModuleDragState, RenderContext};
 // use crate::AppEvent; // Not used
 use egui::{Color32, Stroke};
@@ -649,56 +650,166 @@ fn draw_param_knob(
     let label_height = 12.0 * ctx.zoom;
     let total_height = knob_diameter + label_height + 4.0 * ctx.zoom;
 
-    let (rect, response) = ui.allocate_at_least(
-        egui::vec2(ui.available_width(), total_height),
-        egui::Sense::drag(),
-    );
+    let (rect, response) =
+        ui.allocate_at_least(egui::vec2(ui.available_width(), total_height), egui::Sense::drag());
 
-    // Interaction Logic (Vertical Drag)
+    // Interaction Logic
     let mut new_val = val;
     let mut changed = false;
 
-    if response.drag_started() {
-        *ctx.undo_param_change = Some((i, p, old_val));
-        
-        if ctx.settings.lock_cursor_while_dragging {
-             if let Some(pos) = response.interact_pointer_pos() {
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::CursorPosition(pos));
-            }
-        }
-    }
-
-    if response.dragged() {
-        if ctx.settings.lock_cursor_while_dragging {
-            ui.ctx().output_mut(|o| o.cursor_icon = egui::CursorIcon::None);
-            if let Some(pos) = response.interact_pointer_pos() {
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::CursorPosition(pos));
-            }
-        }
-        
-        let delta = ui.input(|i| i.pointer.delta());
-        let sensitivity = if ui.input(|i| i.modifiers.shift) { 0.1 } else { 1.0 };
-        let range_span = range.end() - range.start();
-        // Dragging 200px covers full range
-        let change = -delta.y * (range_span / 200.0) * sensitivity;
-        new_val = (val + change).clamp(*range.start(), *range.end());
-        changed = true;
-    }
-
-    // Visuals
+    // Common setup for Rotary modes
     let center_x = rect.center().x;
+    let knob_diameter = 30.0 * ctx.zoom;
     let center_y = rect.min.y + knob_diameter / 2.0 + 2.0 * ctx.zoom;
     let center = egui::pos2(center_x, center_y);
-    let radius = knob_diameter / 2.0 - 4.0 * ctx.zoom; 
-
-    // Calculate angle
-    let range_span = range.end() - range.start();
-    let t = if range_span > 0.0 { (val - range.start()) / range_span } else { 0.0 };
     let min_angle_deg: f32 = -135.0;
     let max_angle_deg: f32 = 135.0;
     let min_angle = min_angle_deg.to_radians();
     let max_angle = max_angle_deg.to_radians();
+
+    match ctx.settings.knob_mode {
+        KnobMode::Linear => {
+            if response.drag_started() {
+                *ctx.undo_param_change = Some((i, p, old_val));
+
+                if ctx.settings.lock_cursor_while_dragging {
+                    if let Some(pos) = response.interact_pointer_pos() {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::CursorPosition(pos));
+                    }
+                }
+            }
+
+            if response.dragged() {
+                if ctx.settings.lock_cursor_while_dragging {
+                    ui.ctx().output_mut(|o| o.cursor_icon = egui::CursorIcon::None);
+                    if let Some(pos) = response.interact_pointer_pos() {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::CursorPosition(pos));
+                    }
+                }
+
+                let delta = ui.input(|i| i.pointer.delta());
+                let sensitivity = if ui.input(|i| i.modifiers.shift) { 0.1 } else { 1.0 };
+                let range_span = range.end() - range.start();
+                // Dragging 200px covers full range
+                let change = -delta.y * (range_span / 200.0) * sensitivity;
+                new_val = (val + change).clamp(*range.start(), *range.end());
+                changed = true;
+            }
+        }
+        KnobMode::RotaryAbsolute => {
+            if response.drag_started() {
+                *ctx.undo_param_change = Some((i, p, old_val));
+            }
+            if response.is_pointer_button_down_on() {
+                if let Some(ptr_pos) = ui.input(|i| i.pointer.hover_pos()) {
+                    let vec = ptr_pos - center;
+
+                    // Normalize angle to be within reasonable range relative to -135 to 135
+                    // -135 deg = -2.35 rad
+                    // 135 deg = 2.35 rad
+                    // atan2 returns -PI to PI.
+                    // rotated by PI/2: -PI -> -PI/2 (top) -> 0 (right) ...
+
+                    // Let's use VCV Rack logic approximation:
+                    // Map angle directly to value.
+                    // We need to handle the "dead zone" at the bottom.
+
+                    // Simple projection:
+                    // 0 is up (12 o'clock).
+                    // -135 is bottom left (-2.35 rad)
+                    // 135 is bottom right (2.35 rad)
+
+                    // atan2(y, x) where y is down.
+                    // x=0, y=-1 (up) -> atan2(-1, 0) = -PI/2
+                    // x=-1, y=1 (bottom left) -> atan2(1, -1) = 3PI/4 = 2.35 (Wait, Y is down in screen coords)
+
+                    // Screen coords: +Y is down.
+                    // Center: (0,0)
+                    // Up: (0, -1) -> atan2(-1, 0) = -PI/2 (-1.57)
+                    // Left: (-1, 0) -> atan2(0, -1) = PI (3.14) or -PI
+                    // Right: (1, 0) -> atan2(0, 1) = 0
+                    // Down: (0, 1) -> atan2(1, 0) = PI/2 (1.57)
+
+                    // We want 0 at -PI/2.
+                    // Let's shift by +PI/2.
+                    // Up: 0
+                    // Right: PI/2
+                    // Down: PI
+                    // Left: -PI/2
+
+                    let mut angle_shifted = vec.y.atan2(vec.x) + std::f32::consts::FRAC_PI_2;
+                    if angle_shifted > std::f32::consts::PI {
+                        angle_shifted -= 2.0 * std::f32::consts::PI;
+                    }
+
+                    // Now:
+                    // Up (12 o'clock) = 0
+                    // Right (3 o'clock) = PI/2 (1.57)
+                    // Bottom Right (5 o'clock) ~= 2.35 (135 deg)
+                    // Left (9 o'clock) = -PI/2 (-1.57)
+                    // Bottom Left (7 o'clock) ~= -2.35 (-135 deg)
+
+                    // Clamp to min/max angle
+                    let clamped_angle = angle_shifted.clamp(min_angle, max_angle);
+
+                    // Map back to value
+                    let t = (clamped_angle - min_angle) / (max_angle - min_angle);
+                    let range_span = range.end() - range.start();
+                    new_val = range.start() + t * range_span;
+                    changed = true;
+                }
+            }
+        }
+        KnobMode::RotaryRelative => {
+            if response.drag_started() {
+                *ctx.undo_param_change = Some((i, p, old_val));
+                // We don't lock cursor for rotary, usually.
+            }
+
+            if response.dragged() {
+                let delta = ui.input(|i| i.pointer.delta());
+                // We can approximate rotary relative by using the perpendicular movement relative to the radius,
+                // or just use the change in angle.
+
+                if let Some(ptr_pos) = ui.input(|i| i.pointer.hover_pos()) {
+                    let prev_pos = ptr_pos - delta;
+                    let vec_curr = ptr_pos - center;
+                    let vec_prev = prev_pos - center;
+
+                    let angle_curr = vec_curr.y.atan2(vec_curr.x);
+                    let angle_prev = vec_prev.y.atan2(vec_prev.x);
+
+                    let mut angle_delta = angle_curr - angle_prev;
+
+                    // Handle wrapping (jumping from PI to -PI or vice versa)
+                    if angle_delta > std::f32::consts::PI {
+                        angle_delta -= 2.0 * std::f32::consts::PI;
+                    } else if angle_delta < -std::f32::consts::PI {
+                        angle_delta += 2.0 * std::f32::consts::PI;
+                    }
+
+                    let sensitivity = if ui.input(|i| i.modifiers.shift) { 0.1 } else { 1.0 };
+
+                    // Map angle delta to value change
+                    // Total angle span is (max_angle - min_angle)
+                    let angle_span = max_angle - min_angle;
+                    let range_span = range.end() - range.start();
+
+                    // Calculate value change based on angle fraction
+                    let change = (angle_delta / angle_span) * range_span * sensitivity;
+
+                    new_val = (val + change).clamp(*range.start(), *range.end());
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    // Calculate angle for visualization
+    let range_span = range.end() - range.start();
+    let t = if range_span > 0.0 { (new_val - range.start()) / range_span } else { 0.0 };
     let current_angle = min_angle + t * (max_angle - min_angle);
+    let radius = knob_diameter / 2.0 - 4.0 * ctx.zoom;
 
     // Draw Range Arc (White bent line around knob)
     let arc_radius = radius + 3.0 * ctx.zoom;
@@ -714,7 +825,11 @@ fn draw_param_knob(
 
     // Draw Knob Body
     ui.painter().circle_filled(center, radius, Color32::from_gray(50));
-    ui.painter().circle_stroke(center, radius, Stroke::new(1.0 * ctx.zoom, Color32::from_gray(100)));
+    ui.painter().circle_stroke(
+        center,
+        radius,
+        Stroke::new(1.0 * ctx.zoom, Color32::from_gray(100)),
+    );
 
     // Draw Marker Line
     let math_angle = current_angle - std::f32::consts::FRAC_PI_2;
@@ -731,20 +846,20 @@ fn draw_param_knob(
     );
 
     if changed {
-         if ui.input(|i| i.modifiers.shift) {
-             if let Some(step) = module.param_quantize_step(p) {
-                 new_val = (new_val / step).round() * step;
-             }
+        if ui.input(|i| i.modifiers.shift) {
+            if let Some(step) = module.param_quantize_step(p) {
+                new_val = (new_val / step).round() * step;
+            }
         }
-        
+
         if new_val != val {
             module.set_param(p, new_val);
             *ctx.is_dirty = true;
         }
     }
-    
+
     if ctx.show_tooltips && response.hovered() {
-         egui::show_tooltip_at(
+        egui::show_tooltip_at(
             ui.ctx(),
             egui::Id::new("t_param").with(i).with(p),
             Some(response.rect.max),

@@ -589,7 +589,8 @@ fn test_draw_module_params() {
 
     // Frame 3: Drag (Change value)
     let mut input = RawInput::default();
-    input.events.push(Event::PointerMoved(Pos2::new(80.0, 75.0)));
+    // Move vertically to trigger value change in Linear mode
+    input.events.push(Event::PointerMoved(Pos2::new(50.0, 45.0)));
     let _ = ctx.run(input, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             let mut module = MockModule::new(1, 0, 0);
@@ -1079,10 +1080,8 @@ fn test_drag_existing_cable_preserves_color() {
             let mut dummy_id = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
-            let mut settings = AppSettings {
-                cable_colors: vec!["#FFFFFF".to_string()],
-                ..Default::default()
-            };
+            let mut settings =
+                AppSettings { cable_colors: vec!["#FFFFFF".to_string()], ..Default::default() };
 
             let mut ctx = create_render_ctx(
                 &mut dummy_md,

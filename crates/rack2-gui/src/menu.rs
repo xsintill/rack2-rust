@@ -1,5 +1,5 @@
 use crate::app::RackApp;
-use crate::settings_manager::AppSettings;
+use crate::settings_manager::{AppSettings, KnobMode};
 use eframe::egui::{self, Button, Color32, Key, KeyboardShortcut, Modifiers, RichText};
 use rack2_core::patch::Patch;
 
@@ -1059,8 +1059,34 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             }
 
             // Knob mode
-            ui.menu_button(RichText::new("Knob mode").color(Color32::RED), |ui| {
-                ui.label(RichText::new("Linear").color(Color32::RED));
+            ui.menu_button("Knob mode", |ui| {
+                if ui.radio_value(&mut app.settings.knob_mode, KnobMode::Linear, "Linear").clicked()
+                {
+                    app.settings.save(app.project_manager.user_dir_override.as_ref());
+                    ui.close_menu();
+                }
+                if ui
+                    .radio_value(
+                        &mut app.settings.knob_mode,
+                        KnobMode::RotaryAbsolute,
+                        "Rotary (Absolute)",
+                    )
+                    .clicked()
+                {
+                    app.settings.save(app.project_manager.user_dir_override.as_ref());
+                    ui.close_menu();
+                }
+                if ui
+                    .radio_value(
+                        &mut app.settings.knob_mode,
+                        KnobMode::RotaryRelative,
+                        "Rotary (Relative)",
+                    )
+                    .clicked()
+                {
+                    app.settings.save(app.project_manager.user_dir_override.as_ref());
+                    ui.close_menu();
+                }
             });
 
             // Control knobs with mouse wheel
