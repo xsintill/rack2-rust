@@ -98,42 +98,7 @@ pub fn draw_module(
                     if module.num_params() > 0 {
                         ui.label("Parameters:");
                         for p in 0..module.num_params() {
-                            let mut val = module.get_param(p);
-                            let range = module.param_range(p);
-
-                            let old_val = val;
-                            let mut slider =
-                                egui::Slider::new(&mut val, range).text(module.param_name(p));
-
-                            if ui.input(|i| i.modifiers.shift) {
-                                if let Some(step) = module.param_quantize_step(p) {
-                                    slider = slider.step_by(step as f64);
-                                }
-                            }
-
-                            let response = ui.add(slider);
-
-                            if ctx.show_tooltips && response.hovered() {
-                                let name = module.param_name(p);
-                                let tooltip_pos = response.rect.max;
-                                egui::show_tooltip_at(
-                                    ui.ctx(),
-                                    egui::Id::new("t_param").with(i).with(p),
-                                    Some(tooltip_pos),
-                                    |ui| {
-                                        ui.label(format!("{}: {:.2}", name, val));
-                                    },
-                                );
-                            }
-
-                            if response.drag_started() {
-                                *ctx.undo_param_change = Some((i, p, old_val));
-                            }
-
-                            if response.changed() {
-                                module.set_param(p, val);
-                                *ctx.is_dirty = true;
-                            }
+                            draw_param_slider(ui, i, p, module, ctx);
                         }
                         ui.separator();
                     }
@@ -388,7 +353,6 @@ pub fn draw_module(
                                             5.0 * ctx.zoom,
                                             color,
                                         );
-
                                         ctx.port_locations.insert((i, true, p), rect.center());
                                         ui.label(format!("{}", p));
                                     });
@@ -665,6 +629,158 @@ pub fn draw_module(
             rect,
             3.0,
             Stroke::new(2.0, Color32::from_rgba_premultiplied(255, 0, 0, 255)),
+        );
+    }
+}
+
+fn draw_param_slider(
+    ui: &mut egui::Ui,
+    i: usize,
+    p: usize,
+    module: &mut dyn rack2_plugin_api::Module,
+    ctx: &mut RenderContext,
+) {
+    let mut val = module.get_param(p);
+    let range = module.param_range(p);
+    let old_val = val;
+    let name = module.param_name(p);
+
+    // Unified Slider Logic
+    // We use a custom implementation for both modes to ensure identical visuals.
+    // The only difference is the interaction logic (Absolute vs Relative/Locked).
+
+    let spacing = ui.spacing();
+    let height = spacing.interact_size.y;
+    let width = ui.available_width();
+
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(width, height),
+        egui::Sense::drag(),
+    );
+
+    // Visuals (Shared)
+    let visuals = ui.visuals();
+    let bg_fill = visuals.widgets.inactive.bg_fill;
+    let rounding = visuals.widgets.inactive.rounding;
+    
+    // Draw Background
+    ui.painter().rect_filled(rect, rounding, bg_fill);
+
+    // Calculate handle position
+    let range_len = range.end() - range.start();
+    let t = if range_len > 0.0 {
+        (val - range.start()) / range_len
+    } else {
+        0.0
+    };
+    let t = t.clamp(0.0, 1.0);
+
+    // Draw Handle
+    // We mimic a simple filled slider bar for now, or a handle. 
+    // Let's use a distinct handle rect to look like a slider.
+    let handle_width = height * 0.5; 
+    // Center the handle at 't' across the available width (minus handle width to keep it inside)
+    let usable_width = rect.width() - handle_width;
+    let handle_center_x = rect.left() + handle_width / 2.0 + t * usable_width;
+    
+    let handle_rect = egui::Rect::from_center_size(
+        egui::pos2(handle_center_x, rect.center().y),
+        egui::vec2(handle_width, rect.height() * 0.8),
+    );
+    
+    let handle_color = if response.dragged() || response.hovered() {
+        visuals.widgets.active.bg_fill
+    } else {
+        visuals.widgets.inactive.fg_stroke.color
+    };
+    
+    ui.painter().rect_filled(handle_rect, rounding, handle_color);
+
+    // Draw Text
+    let text_color = visuals.text_color();
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        format!("{}: {:.2}", name, val),
+        egui::FontId::proportional(14.0),
+        text_color,
+    );
+
+    // Interaction Logic
+    let mut new_val = val;
+    let mut changed = false;
+
+    if response.drag_started() {
+        *ctx.undo_param_change = Some((i, p, old_val));
+        
+        if ctx.settings.lock_cursor_while_dragging {
+             // Lock cursor at start position
+             if let Some(pos) = response.interact_pointer_pos() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::CursorPosition(pos));
+            }
+        }
+    }
+
+    if response.dragged() {
+        if ctx.settings.lock_cursor_while_dragging {
+            // RELATIVE / LOCKED MODE
+            ui.ctx().output_mut(|o| o.cursor_icon = egui::CursorIcon::None);
+            
+            // Lock cursor
+            if let Some(pos) = response.interact_pointer_pos() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::CursorPosition(pos));
+            }
+            
+            let delta = ui.input(|i| i.pointer.delta());
+            let sensitivity = if ui.input(|i| i.modifiers.shift) { 0.1 } else { 1.0 };
+            
+            // Scaling: 
+            let range_span = range.end() - range.start();
+            // Dragging 200px covers full range
+            let change = delta.x * (range_span / 200.0) * sensitivity;
+            
+            new_val = (val + change).clamp(*range.start(), *range.end());
+            changed = true;
+
+        } else {
+            // ABSOLUTE / UNLOCKED MODE (Standard Slider behavior)
+            if let Some(ptr) = response.interact_pointer_pos() {
+                // Calculate 't' from pointer position
+                // t = (x - rect.left) / width
+                // Account for handle width margin if we want to be precise, or just simple mapping
+                // Simple mapping:
+                let t = (ptr.x - rect.left()) / rect.width();
+                let t = t.clamp(0.0, 1.0);
+                
+                let range_span = range.end() - range.start();
+                new_val = *range.start() + t as f32 * range_span;
+                changed = true;
+            }
+        }
+    }
+
+    if changed {
+        if ui.input(|i| i.modifiers.shift) {
+             if let Some(step) = module.param_quantize_step(p) {
+                 new_val = (new_val / step).round() * step;
+             }
+        }
+        
+        if new_val != val {
+            module.set_param(p, new_val);
+            *ctx.is_dirty = true;
+        }
+    }
+    
+    if ctx.show_tooltips && response.hovered() {
+        let tooltip_pos = response.rect.max;
+         egui::show_tooltip_at(
+            ui.ctx(),
+            egui::Id::new("t_param").with(i).with(p),
+            Some(tooltip_pos),
+            |ui| {
+                ui.label(format!("{}: {:.2}", name, val));
+            },
         );
     }
 }

@@ -29,8 +29,14 @@ pub struct AppSettings {
     pub cable_labels: Vec<String>,
     #[serde(default = "default_cable_auto_rotate")]
     pub cable_auto_rotate: bool,
+    #[serde(default = "default_lock_cursor_while_dragging")]
+    pub lock_cursor_while_dragging: bool,
     #[serde(skip)]
     pub next_cable_color_index: usize,
+}
+
+fn default_lock_cursor_while_dragging() -> bool {
+    true
 }
 
 fn default_cable_colors() -> Vec<String> {
@@ -94,6 +100,7 @@ impl Default for AppSettings {
             cable_colors: default_cable_colors(),
             cable_labels: Vec::new(),
             cable_auto_rotate: default_cable_auto_rotate(),
+            lock_cursor_while_dragging: default_lock_cursor_while_dragging(),
             next_cable_color_index: 0,
         }
     }

@@ -309,9 +309,11 @@ fn test_view_menu_checkboxes() {
     assert!(tester.click(&mut app, "Parameters")); // Just label
 
     // Checkboxes under Parameters/Modules
-    // Note: The menu implementation has these as checkboxes with red text.
     // "Lock cursor while dragging"
+    // Default is true
+    assert!(app.settings.lock_cursor_while_dragging);
     assert!(tester.click(&mut app, "Lock cursor while dragging"));
+    assert!(!app.settings.lock_cursor_while_dragging);
 
     // "Control knobs with mouse wheel"
     assert!(tester.click(&mut app, "Control knobs with mouse wheel"));

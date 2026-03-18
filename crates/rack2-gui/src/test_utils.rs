@@ -46,6 +46,7 @@ pub fn create_test_app() -> RackApp {
             ],
             cable_labels: vec![],
             cable_auto_rotate: true,
+            lock_cursor_while_dragging: true,
             next_cable_color_index: 0,
         },
         help_open: false,

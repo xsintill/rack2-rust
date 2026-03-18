@@ -1048,15 +1048,14 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             ui.label("Parameters");
 
             // Lock cursor while dragging
-            let mut lock_cursor = true;
             if ui
                 .checkbox(
-                    &mut lock_cursor,
-                    RichText::new("Lock cursor while dragging").color(Color32::RED),
+                    &mut app.settings.lock_cursor_while_dragging,
+                    RichText::new("Lock cursor while dragging"),
                 )
                 .clicked()
             {
-                println!("Lock cursor clicked");
+                app.settings.save(app.project_manager.user_dir_override.as_ref());
             }
 
             // Knob mode

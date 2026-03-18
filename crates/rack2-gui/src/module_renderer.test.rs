@@ -1079,10 +1079,10 @@ fn test_drag_existing_cable_preserves_color() {
             let mut dummy_id = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
-            let mut settings = AppSettings::default();
-
-            // Ensure next color is different
-            settings.cable_colors = vec!["#FFFFFF".to_string()];
+            let mut settings = AppSettings {
+                cable_colors: vec!["#FFFFFF".to_string()],
+                ..Default::default()
+            };
 
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
