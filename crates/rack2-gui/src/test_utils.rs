@@ -48,6 +48,8 @@ pub fn create_test_app() -> RackApp {
             cable_auto_rotate: true,
             lock_cursor_while_dragging: true,
             knob_mode: crate::settings_manager::KnobMode::Linear,
+            knob_scroll: false,
+            knob_scroll_sensitivity: 1.0,
             next_cable_color_index: 0,
         },
         help_open: false,

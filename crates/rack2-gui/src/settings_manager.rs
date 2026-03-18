@@ -44,8 +44,20 @@ pub struct AppSettings {
     pub lock_cursor_while_dragging: bool,
     #[serde(default = "default_knob_mode")]
     pub knob_mode: KnobMode,
+    #[serde(default = "default_knob_scroll")]
+    pub knob_scroll: bool,
+    #[serde(default = "default_knob_scroll_sensitivity")]
+    pub knob_scroll_sensitivity: f32,
     #[serde(skip)]
     pub next_cable_color_index: usize,
+}
+
+fn default_knob_scroll() -> bool {
+    false
+}
+
+fn default_knob_scroll_sensitivity() -> f32 {
+    1.0
 }
 
 fn default_lock_cursor_while_dragging() -> bool {
@@ -115,6 +127,8 @@ impl Default for AppSettings {
             cable_auto_rotate: default_cable_auto_rotate(),
             lock_cursor_while_dragging: default_lock_cursor_while_dragging(),
             knob_mode: default_knob_mode(),
+            knob_scroll: default_knob_scroll(),
+            knob_scroll_sensitivity: default_knob_scroll_sensitivity(),
             next_cable_color_index: 0,
         }
     }

@@ -1090,22 +1090,62 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             });
 
             // Control knobs with mouse wheel
-            let mut knob_wheel = false;
             if ui
-                .checkbox(
-                    &mut knob_wheel,
-                    RichText::new("Control knobs with mouse wheel").color(Color32::RED),
-                )
+                .checkbox(&mut app.settings.knob_scroll, "Control knobs with mouse wheel")
                 .clicked()
             {
-                println!("Knob wheel clicked");
+                app.settings.save(app.project_manager.user_dir_override.as_ref());
             }
 
             // Mouse wheel knob sensitivity
-            ui.add(
-                egui::ProgressBar::new(0.5)
-                    .text(RichText::new("Mouse wheel knob sensitivity: 1").color(Color32::RED))
-                    .animate(false),
+            let sensitivity = app.settings.knob_scroll_sensitivity;
+            let (rect, response) = ui.allocate_at_least(
+                egui::vec2(ui.available_width(), 20.0),
+                egui::Sense::click_and_drag(),
+            );
+
+            if response.double_clicked() {
+                app.settings.knob_scroll_sensitivity = 1.0;
+                app.settings.save(app.project_manager.user_dir_override.as_ref());
+            } else if response.dragged() {
+                let delta = response.drag_delta().x / rect.width() * 4.0; // Scale drag
+                let new_sensitivity = (sensitivity + delta).clamp(0.1, 10.0);
+                if (new_sensitivity - sensitivity).abs() > f32::EPSILON {
+                    app.settings.knob_scroll_sensitivity = new_sensitivity;
+                    app.settings.save(app.project_manager.user_dir_override.as_ref());
+                }
+            }
+
+            // Draw Background
+            ui.painter().rect(
+                rect,
+                egui::Rounding::same(3.0),
+                egui::Color32::from_gray(40),
+                egui::Stroke::NONE,
+            );
+
+            // Draw Fill (logarithmic or linear visualization?)
+            // Let's do linear for now, max 10.0
+            let t = (app.settings.knob_scroll_sensitivity / 10.0).clamp(0.0, 1.0);
+            let fill_rect =
+                egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * t, rect.height()));
+            ui.painter().rect(
+                fill_rect,
+                egui::Rounding::same(3.0),
+                egui::Color32::from_rgb(0, 100, 200),
+                egui::Stroke::NONE,
+            );
+
+            // Draw Text
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                format!(
+                    "Mouse wheel knob sensitivity: {:.2}",
+                    app.settings.knob_scroll_sensitivity
+                ),
+                egui::FontId::proportional(14.0),
+                egui::Color32::WHITE,
             );
 
             ui.separator();

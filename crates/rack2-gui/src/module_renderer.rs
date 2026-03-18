@@ -805,6 +805,36 @@ fn draw_param_knob(
         }
     }
 
+    // Mouse Wheel Logic
+    if ctx.settings.knob_scroll && response.hovered() {
+        let scroll_delta = ui.input(|i| i.raw_scroll_delta);
+        if scroll_delta.y.abs() > 0.0 {
+            // If this is the first scroll event (conceptually), we might want to store old_val for undo.
+            // However, without persistent state per-knob for "is_scrolling", it's hard to group them.
+            // For now, we'll just update the value. Individual scroll ticks might flood undo if we aren't careful,
+            // but since we only push undo on drag start in the other modes, maybe we can just set the value here.
+
+            let range_span = range.end() - range.start();
+            let base_sensitivity = 0.002; // Base factor to normalize scroll ticks
+            let user_sensitivity = ctx.settings.knob_scroll_sensitivity;
+
+            let mod_speed = if ui.input(|i| i.modifiers.ctrl) && ui.input(|i| i.modifiers.shift) {
+                0.01
+            } else if ui.input(|i| i.modifiers.ctrl) {
+                0.1
+            } else if ui.input(|i| i.modifiers.shift) {
+                4.0
+            } else {
+                1.0
+            };
+
+            let change =
+                scroll_delta.y * base_sensitivity * user_sensitivity * mod_speed * range_span;
+            new_val = (val + change).clamp(*range.start(), *range.end());
+            changed = true;
+        }
+    }
+
     // Calculate angle for visualization
     let range_span = range.end() - range.start();
     let t = if range_span > 0.0 { (new_val - range.start()) / range_span } else { 0.0 };
