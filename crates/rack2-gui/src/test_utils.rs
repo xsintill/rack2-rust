@@ -50,6 +50,7 @@ pub fn create_test_app() -> RackApp {
             knob_mode: crate::settings_manager::KnobMode::Linear,
             knob_scroll: false,
             knob_scroll_sensitivity: 1.0,
+            lock_modules: false,
             next_cable_color_index: 0,
         },
         help_open: false,

@@ -1152,12 +1152,8 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             ui.label("Modules");
 
             // Lock positions
-            let mut lock_pos = false;
-            if ui
-                .checkbox(&mut lock_pos, RichText::new("Lock positions").color(Color32::RED))
-                .clicked()
-            {
-                println!("Lock positions clicked");
+            if ui.checkbox(&mut app.settings.lock_modules, "Lock positions").clicked() {
+                app.settings.save(app.project_manager.user_dir_override.as_ref());
             }
 
             // Smart rearrangement

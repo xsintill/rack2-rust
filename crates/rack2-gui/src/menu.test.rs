@@ -327,7 +327,9 @@ fn test_view_menu_checkboxes() {
     assert!(tester.click(&mut app, "Control knobs with mouse wheel"));
 
     // "Lock positions"
+    assert!(!app.settings.lock_modules);
     assert!(tester.click(&mut app, "Lock positions"));
+    assert!(app.settings.lock_modules);
 
     // "Smart rearrangement"
     assert!(tester.click(&mut app, "Smart rearrangement"));
@@ -866,7 +868,7 @@ fn test_view_menu_sliders_drag() {
         let viewport = ViewportInfo::default();
         input.viewports.insert(ViewportId::ROOT, viewport);
 
-        tester.ctx.run(input, |ctx| {
+        let _ = tester.ctx.run(input, |ctx| {
             show_menu_bar(ctx, &mut app, Some(60.0));
         });
 
@@ -877,7 +879,7 @@ fn test_view_menu_sliders_drag() {
         let viewport = ViewportInfo::default();
         input.viewports.insert(ViewportId::ROOT, viewport);
 
-        tester.ctx.run(input, |ctx| {
+        let _ = tester.ctx.run(input, |ctx| {
             show_menu_bar(ctx, &mut app, Some(60.0));
         });
 
@@ -893,7 +895,7 @@ fn test_view_menu_sliders_drag() {
         let viewport = ViewportInfo::default();
         input.viewports.insert(ViewportId::ROOT, viewport);
 
-        tester.ctx.run(input, |ctx| {
+        let _ = tester.ctx.run(input, |ctx| {
             show_menu_bar(ctx, &mut app, Some(60.0));
         });
 

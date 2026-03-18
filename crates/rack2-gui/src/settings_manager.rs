@@ -48,8 +48,14 @@ pub struct AppSettings {
     pub knob_scroll: bool,
     #[serde(default = "default_knob_scroll_sensitivity")]
     pub knob_scroll_sensitivity: f32,
+    #[serde(default = "default_lock_modules")]
+    pub lock_modules: bool,
     #[serde(skip)]
     pub next_cable_color_index: usize,
+}
+
+fn default_lock_modules() -> bool {
+    false
 }
 
 fn default_knob_scroll() -> bool {
@@ -129,6 +135,7 @@ impl Default for AppSettings {
             knob_mode: default_knob_mode(),
             knob_scroll: default_knob_scroll(),
             knob_scroll_sensitivity: default_knob_scroll_sensitivity(),
+            lock_modules: default_lock_modules(),
             next_cable_color_index: 0,
         }
     }

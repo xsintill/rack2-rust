@@ -76,7 +76,7 @@ pub fn draw_module(
                 }
             }
 
-            if header_resp.drag_started() && !is_dragged {
+            if header_resp.drag_started() && !is_dragged && !ctx.settings.lock_modules {
                 if let Some(ptr) = ui.input(|i| i.pointer.hover_pos()) {
                     // Start Drag
                     if ctx.visual_positions.get(i).is_some() {
