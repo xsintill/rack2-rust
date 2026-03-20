@@ -51,6 +51,7 @@ pub fn create_test_app() -> RackApp {
             knob_scroll: false,
             knob_scroll_sensitivity: 1.0,
             lock_modules: false,
+            smart_rearrange: true,
             next_cable_color_index: 0,
         },
         help_open: false,

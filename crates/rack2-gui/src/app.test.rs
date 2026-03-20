@@ -11,8 +11,8 @@ fn test_shift_click_selection() {
         engine.register_module(rack2_loader::create_module("SineOsc").unwrap());
         engine.register_module(rack2_loader::create_module("SineOsc").unwrap());
         // Positions
-        engine.set_module_position(0, 0, 0); // 0,0
-        engine.set_module_position(1, 0, 20); // 0,20
+        engine.set_module_position(0, 0, 0, true); // 0,0
+        engine.set_module_position(1, 0, 20, true); // 0,20
     }
 
     // Warmup frame to get grid position
@@ -124,8 +124,8 @@ fn test_box_selection_additive() {
         let mut engine = app.engine.lock().unwrap();
         engine.register_module(rack2_loader::create_module("SineOsc").unwrap());
         engine.register_module(rack2_loader::create_module("SineOsc").unwrap());
-        engine.set_module_position(0, 0, 0);
-        engine.set_module_position(1, 0, 20);
+        engine.set_module_position(0, 0, 0, true);
+        engine.set_module_position(1, 0, 20, true);
     }
 
     // Warmup
@@ -187,7 +187,7 @@ fn test_box_selection_touch() {
     {
         let mut engine = app.engine.lock().unwrap();
         engine.register_module(rack2_loader::create_module("SineOsc").unwrap());
-        engine.set_module_position(0, 0, 0);
+        engine.set_module_position(0, 0, 0, true);
     }
 
     // Warmup

@@ -199,6 +199,7 @@ impl SelectionManager {
         engine: &mut Engine,
         project_manager: &mut ProjectManager,
         undo_manager: &mut UndoManager,
+        smart_rearrange: bool,
     ) -> String {
         if let Some(cable_idx) = self.selected_cable {
             // Push undo state
@@ -230,7 +231,7 @@ impl SelectionManager {
         indices.sort_unstable_by(|a, b| b.cmp(a)); // Sort descending to remove safely
 
         for idx in indices {
-            engine.remove_module(idx);
+            engine.remove_module(idx, smart_rearrange);
         }
 
         self.selected_modules.clear();

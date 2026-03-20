@@ -357,7 +357,7 @@ impl RackWorkspace {
                             row_height,
                         );
 
-                        engine_guard.set_module_position(drag.index, row, hp);
+                        engine_guard.set_module_position(drag.index, row, hp, settings.smart_rearrange);
                         project_manager.is_dirty = true;
                     }
                     self.module_drag = None;

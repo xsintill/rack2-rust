@@ -9,7 +9,7 @@ fn test_workspace_selection_modifier() {
     {
         let mut engine = app.engine.lock().unwrap();
         engine.register_module(rack2_loader::create_module("Gain").unwrap());
-        engine.set_module_position(0, 0, 0);
+        engine.set_module_position(0, 0, 0, true);
     }
 
     // Select first
@@ -51,10 +51,10 @@ fn test_draw_cables_coverage() {
         let mut engine = app.engine.lock().unwrap();
         // Add two modules to connect
         engine.register_module(rack2_loader::create_module("Gain").unwrap());
-        engine.set_module_position(0, 0, 0);
+        engine.set_module_position(0, 0, 0, true);
 
         engine.register_module(rack2_loader::create_module("Gain").unwrap());
-        engine.set_module_position(1, 10, 0);
+        engine.set_module_position(1, 10, 0, true);
 
         // Add cable between them
         // Gain module: input (0, true, 0), output (0, false, 0)
@@ -136,9 +136,9 @@ fn test_zoom_to_fit() {
     {
         let mut engine = app.engine.lock().unwrap();
         engine.register_module(rack2_loader::create_module("Gain").unwrap());
-        engine.set_module_position(0, 0, 0);
+        engine.set_module_position(0, 0, 0, true);
         engine.register_module(rack2_loader::create_module("Gain").unwrap());
-        engine.set_module_position(1, 10, 100); // Far away
+        engine.set_module_position(1, 10, 100, true); // Far away
     }
 
     app.workspace.pending_zoom_to_fit = true;
@@ -165,9 +165,9 @@ fn test_cable_hover_and_drag() {
     {
         let mut engine = app.engine.lock().unwrap();
         engine.register_module(rack2_loader::create_module("Gain").unwrap());
-        engine.set_module_position(0, 0, 0); // Row 0, HP 0
+        engine.set_module_position(0, 0, 0, true); // Row 0, HP 0
         engine.register_module(rack2_loader::create_module("Gain").unwrap());
-        engine.set_module_position(1, 0, 10); // Row 0, HP 10 (Right side)
+        engine.set_module_position(1, 0, 10, true); // Row 0, HP 10 (Right side)
 
         engine.add_cable(0, 0, 1, 0, "".to_string());
     }
@@ -230,7 +230,7 @@ fn test_selection_rect_logic() {
     {
         let mut engine = app.engine.lock().unwrap();
         engine.register_module(rack2_loader::create_module("Gain").unwrap());
-        engine.set_module_position(0, 0, 0); // At 0,0
+        engine.set_module_position(0, 0, 0, true); // At 0,0
     }
 
     // Mouse down at (-10, -10)
@@ -291,7 +291,7 @@ fn test_module_drag_drop() {
     {
         let mut engine = app.engine.lock().unwrap();
         engine.register_module(rack2_loader::create_module("Gain").unwrap());
-        engine.set_module_position(0, 0, 0);
+        engine.set_module_position(0, 0, 0, true);
     }
 
     // Simulate drag start (usually done in module_renderer, but we can inject state)

@@ -50,8 +50,14 @@ pub struct AppSettings {
     pub knob_scroll_sensitivity: f32,
     #[serde(default = "default_lock_modules")]
     pub lock_modules: bool,
+    #[serde(default = "default_smart_rearrange")]
+    pub smart_rearrange: bool,
     #[serde(skip)]
     pub next_cable_color_index: usize,
+}
+
+fn default_smart_rearrange() -> bool {
+    true
 }
 
 fn default_lock_modules() -> bool {
@@ -136,6 +142,7 @@ impl Default for AppSettings {
             knob_scroll: default_knob_scroll(),
             knob_scroll_sensitivity: default_knob_scroll_sensitivity(),
             lock_modules: default_lock_modules(),
+            smart_rearrange: default_smart_rearrange(),
             next_cable_color_index: 0,
         }
     }

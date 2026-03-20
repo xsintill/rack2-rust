@@ -27,6 +27,7 @@ fn test_delete_selected_cable() {
         &mut engine,
         &mut project_manager,
         &mut undo_manager,
+        true,
     );
 
     assert_eq!(result, "Deleted cable");
@@ -58,6 +59,7 @@ fn test_delete_module_still_works() {
         &mut engine,
         &mut project_manager,
         &mut undo_manager,
+        true,
     );
     assert_eq!(result, "No selection to delete");
 }

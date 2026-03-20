@@ -201,6 +201,7 @@ impl RackApp {
             &mut engine,
             &mut self.project_manager,
             &mut self.undo_manager,
+            self.settings.smart_rearrange,
         );
     }
 

@@ -56,65 +56,176 @@ impl Engine {
         id
     }
 
-    pub fn set_module_position(&mut self, index: usize, row: usize, hp: usize) {
+    pub fn set_module_position(&mut self, index: usize, row: usize, hp: usize, smart_rearrange: bool) {
         if index >= self.modules.len() {
             return;
         }
 
-        // 1. Snapshot current layout
         let width = self.modules[index].hp();
 
-        // 2. Identify collisions in target row
-        // Forbidden range: [hp, hp + width)
-        // We look for any module (excluding self) that overlaps this range.
+        if smart_rearrange {
+            self.unsqueeze_module_pos(index);
+            self.squeeze_module_pos(index, row, hp);
+        } else {
+            let (new_row, new_hp) = self.find_nearest_free_pos(index, row, hp, width);
+            self.module_positions[index] = (new_row, new_hp);
+        }
+    }
 
-        let mut colliding_indices = Vec::new();
-        for (i, (r, p)) in self.module_positions.iter().enumerate() {
+    fn unsqueeze_module_pos(&mut self, index: usize) {
+        let (row, hp) = self.module_positions[index];
+        let width = self.modules[index].hp();
+
+        let mut left_modules = Vec::new();
+        let mut right_modules = Vec::new();
+
+        for i in 0..self.modules.len() {
             if i == index {
                 continue;
             }
-            if *r == row {
-                let w = self.modules[i].hp();
-                // Overlap: Start < End_new && Start_new < End
-                if *p < hp + width && hp < p + w {
-                    colliding_indices.push(i);
+            if self.module_positions[i].0 != row {
+                continue;
+            }
+            if self.module_positions[i].1 >= hp {
+                right_modules.push(i);
+            } else {
+                left_modules.push(i);
+            }
+        }
+
+        left_modules.sort_by_key(|&i| self.module_positions[i].1);
+        right_modules.sort_by_key(|&i| self.module_positions[i].1);
+
+        let left_module = left_modules.last().copied();
+        let right_module = right_modules.first().copied();
+
+        let l_edge = left_module.map(|i| self.module_positions[i].1 + self.modules[i].hp());
+        let r_edge = right_module.map(|i| self.module_positions[i].1);
+
+        if let (Some(l_val), Some(r_val)) = (l_edge, r_edge) {
+            // Check if left and right were touching the removed module
+            if l_val >= hp && r_val <= hp + width {
+                let mut x_left = hp;
+                let mut x_right = hp + width;
+
+                for &r_idx in &right_modules {
+                    let r_pos = self.module_positions[r_idx].1;
+                    let r_width = self.modules[r_idx].hp();
+
+                    if x_right < r_pos {
+                        break;
+                    }
+
+                    self.module_positions[r_idx].1 = x_left;
+                    x_left += r_width;
+                    x_right = r_pos + r_width;
+                }
+            }
+        }
+    }
+
+    fn squeeze_module_pos(&mut self, index: usize, row: usize, mut hp: usize) {
+        let width = self.modules[index].hp();
+
+        let mut left_modules = Vec::new();
+        let mut right_modules = Vec::new();
+
+        for i in 0..self.modules.len() {
+            if i == index {
+                continue;
+            }
+            if self.module_positions[i].0 != row {
+                continue;
+            }
+            if self.module_positions[i].1 >= hp {
+                right_modules.push(i);
+            } else {
+                left_modules.push(i);
+            }
+        }
+
+        left_modules.sort_by_key(|&i| self.module_positions[i].1);
+        right_modules.sort_by_key(|&i| self.module_positions[i].1);
+
+        let left_module = left_modules.last().copied();
+        let right_module = right_modules.first().copied();
+
+        let l_edge = left_module.map(|i| self.module_positions[i].1 + self.modules[i].hp());
+        let r_edge = right_module.map(|i| self.module_positions[i].1);
+
+        if let (Some(l_val), Some(r_val)) = (l_edge, r_edge) {
+            if l_val + width > r_val {
+                hp = l_val;
+                let mut x_right = hp + width;
+                for &r_idx in &right_modules {
+                    let r_pos = self.module_positions[r_idx].1;
+                    let r_width = self.modules[r_idx].hp();
+
+                    if r_pos >= x_right {
+                        break;
+                    }
+
+                    self.module_positions[r_idx].1 = x_right;
+                    x_right += r_width;
+                }
+            } else if l_val > hp {
+                hp = l_val;
+            } else if r_val < hp + width {
+                hp = r_val.saturating_sub(width);
+            }
+        } else if let Some(l_val) = l_edge {
+            if l_val > hp {
+                hp = l_val;
+            }
+        } else if let Some(r_val) = r_edge {
+            if r_val < hp + width {
+                if r_val >= width {
+                    hp = r_val - width;
+                } else {
+                    hp = 0;
+                    let mut x_right = hp + width;
+                    for &r_idx in &right_modules {
+                        let r_pos = self.module_positions[r_idx].1;
+                        let r_width = self.modules[r_idx].hp();
+
+                        if r_pos >= x_right {
+                            break;
+                        }
+
+                        self.module_positions[r_idx].1 = x_right;
+                        x_right += r_width;
+                    }
                 }
             }
         }
 
-        // 3. Resolve collisions
-        if !colliding_indices.is_empty() {
-            // Find leftmost colliding module
-            // We need to compare positions.
-            // We can't sort colliding_indices directly by position without looking up positions.
-            colliding_indices.sort_by_key(|&i| self.module_positions[i].1);
-
-            let first_idx = colliding_indices[0];
-            let first_pos = self.module_positions[first_idx].1;
-
-            // Calculate shift required to move first_idx to hp + width
-            // We want first_pos_new = hp + width
-            // shift = (hp + width) - first_pos
-            // Since it overlaps, hp + width > first_pos, so shift > 0.
-
-            let shift = (hp + width).saturating_sub(first_pos);
-
-            if shift > 0 {
-                // Apply shift to first_idx and ALL modules to its right in the same row
-                // "To its right" means start_pos >= first_pos
-                for (i, (r, p)) in self.module_positions.iter_mut().enumerate() {
-                    if i == index {
-                        continue;
-                    }
-                    if *r == row && *p >= first_pos {
-                        *p += shift;
-                    }
-                }
-            }
-        }
-
-        // 4. Update self
         self.module_positions[index] = (row, hp);
+    }
+
+    fn find_nearest_free_pos(&self, index: usize, row: usize, start_hp: usize, width: usize) -> (usize, usize) {
+        let check_pos = |test_hp: usize| -> bool {
+            for i in 0..self.modules.len() {
+                if i == index { continue; }
+                if self.module_positions[i].0 != row { continue; }
+                let p = self.module_positions[i].1;
+                let w = self.modules[i].hp();
+                if p < test_hp + width && test_hp < p + w {
+                    return false;
+                }
+            }
+            true
+        };
+
+        let mut offset = 0;
+        loop {
+            if start_hp >= offset && check_pos(start_hp - offset) {
+                return (row, start_hp - offset);
+            }
+            if offset > 0 && check_pos(start_hp + offset) {
+                return (row, start_hp + offset);
+            }
+            offset += 1;
+        }
     }
 
     pub fn set_bypassed(&mut self, index: usize, bypassed: bool) {
@@ -175,9 +286,13 @@ impl Engine {
         }
     }
 
-    pub fn remove_module(&mut self, index: usize) {
+    pub fn remove_module(&mut self, index: usize, smart_rearrange: bool) {
         if index >= self.modules.len() {
             return;
+        }
+
+        if smart_rearrange {
+            self.unsqueeze_module_pos(index);
         }
 
         // 1. Remove cables connected to this module

@@ -66,6 +66,7 @@ pub fn load_from_json_offset(
             engine_id,
             mod_def.row + row_offset,
             mod_def.position + hp_offset,
+            false, // don't smart rearrange when loading a patch
         );
 
         if mod_def.bypassed {

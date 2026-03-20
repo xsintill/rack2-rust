@@ -102,19 +102,14 @@ fn test_set_module_position_collision() {
     // Module 2: HP 10, Pos 20
     engine.register_module(Box::new(MockModule::new(10)));
 
-    // Move Module 0 to Pos 5. It ends at 15.
-    // Module 1 starts at 10. Collision!
-    // Module 1 should move to 15.
-    // Module 2 starts at 20. 20 >= 10 (old pos of module 1).
-    // shift = (5 + 10) - 10 = 5.
-    // Module 1 pos becomes 10 + 5 = 15.
-    // Module 2 pos becomes 20 + 5 = 25.
+    // With smart rearrange, moving Module 0 to 15 swaps it with Module 1.
+    // Module 1 remains at 10. Module 0 snaps to 20. Module 2 is pushed to 30.
+    engine.set_module_position(0, 0, 15, true);
 
-    engine.set_module_position(0, 0, 5);
-
-    assert_eq!(engine.module_positions[0], (0, 5));
-    assert_eq!(engine.module_positions[1], (0, 15));
-    assert_eq!(engine.module_positions[2], (0, 25));
+    assert_eq!(engine.module_positions[1], (0, 10)); // Module 1 shifts left to close gap? Wait, unsqueeze doesn't trigger since l_val is None! But Module 1 is already at 10. Wait, Module 1 is at 10, Module 0 was at 0. If 0 moves, does 1 shift to 0?
+                                                     // Let's verify: unsqueeze(0) has left=None, right=1. No unsqueeze! So 1 stays at 10!
+    assert_eq!(engine.module_positions[0], (0, 20));
+    assert_eq!(engine.module_positions[2], (0, 30));
 }
 
 #[test]
@@ -127,7 +122,7 @@ fn test_remove_module() {
     engine.add_cable(0, 0, 2, 0, "".to_string());
     assert_eq!(engine.cables().len(), 1);
 
-    engine.remove_module(1);
+    engine.remove_module(1, true);
 
     assert_eq!(engine.num_modules(), 2);
     // Cable should update: from 0 to 1 (was 2)
@@ -135,7 +130,7 @@ fn test_remove_module() {
     assert_eq!(c.from_module, 0);
     assert_eq!(c.to_module, 1);
 
-    engine.remove_module(0);
+    engine.remove_module(0, true);
     assert_eq!(engine.cables().len(), 0);
 }
 
@@ -278,12 +273,12 @@ fn test_clear_cables() {
 fn test_bounds_checks() {
     let mut engine = Engine::new(Graph::default(), Patch::default());
     // Empty engine
-    engine.set_module_position(0, 0, 0); // Should return
+    engine.set_module_position(0, 0, 0, true); // Should return
     engine.set_bypassed(0, true); // Should return
     assert!(!engine.is_bypassed(0)); // Should return false
     engine.set_audio_output_module(0); // Should return
     engine.remove_cable(0); // Should return
-    engine.remove_module(0); // Should return
+    engine.remove_module(0, true); // Should return
 }
 
 struct MockModuleSource {
@@ -360,7 +355,7 @@ fn test_remove_module_audio_output_update() {
     // Remove module 0.
     // Module 1 becomes 0. Source (3) becomes 2.
     // Cable 3->1 becomes 2->0.
-    engine.remove_module(0);
+    engine.remove_module(0, true);
 
     // Now module 0 should be the audio output (index updated from 1 to 0)
     // Process block should propagate 0.5 from Source to Module 0 to Audio Output.
@@ -369,7 +364,7 @@ fn test_remove_module_audio_output_update() {
 
     // Case 2: Audio output is module 0. Remove module 0.
     // Audio output should be None.
-    engine.remove_module(0);
+    engine.remove_module(0, true);
 
     let out = engine.process_block();
     assert_eq!(out[0], 0.0); // Should be silent as audio output is None
@@ -738,19 +733,19 @@ fn test_coverage_edge_cases() {
 
     // 1. Register module with modules in row != 0
     engine.register_module(Box::new(MockModule::new(10))); // 0
-    engine.set_module_position(0, 1, 0); // Move 0 to row 1
+    engine.set_module_position(0, 1, 0, true); // Move 0 to row 1
     engine.register_module(Box::new(MockModule::new(10))); // 1
                                                            // Register should skip row 1 check for module 0
     assert_eq!(engine.module_positions[1], (0, 0));
 
     // 2. Set module position: Non-collision move
-    engine.set_module_position(1, 0, 20);
+    engine.set_module_position(1, 0, 20, true);
     assert_eq!(engine.module_positions[1], (0, 20));
 
     // 2b. Set module position: Collision check with different row
     // Module 0 is at (1, 0). Module 1 at (0, 20).
     // Move Module 1 to (0, 0). Should NOT collide with Module 0 (row 1).
-    engine.set_module_position(1, 0, 0);
+    engine.set_module_position(1, 0, 0, true);
     assert_eq!(engine.module_positions[1], (0, 0));
 
     // 2c. Collision with multiple modules (test sort)
@@ -768,23 +763,17 @@ fn test_coverage_edge_cases() {
     engine.register_module(Box::new(MockModule::new(10))); // 4. Pos (0, 30)
 
     // Move 4 to 12.
-    // Collides with 2 (10..20) and 3 (20..30)?
-    // 4 at 12 (width 10) -> 22.
-    // 2 (10..20) overlaps 4 (12..22).
-    // 3 (20..30) overlaps 4 (12..22).
-    // So moving 4 to 12 causes collision with 2 and 3.
-    // This sorts colliding indices [2, 3].
-    // 2 is left-most (10). 3 is (20).
-    // Shift = (12+10) - 10 = 12.
-    // 2 moves to 10+12 = 22.
-    // 3 moves to 20+12 = 32.
-    // 4 is at 12.
+    // 4 is at 30. Left: 1(0), 2(10). Right: 3(20). (Because 12 is between 10 and 20)
+    // l_val = 20. r_val = 20.
+    // hp becomes l_val = 20.
+    // 3 is pushed to 30.
+    // So 4 ends up at 20, 3 ends up at 30.
 
-    engine.set_module_position(4, 0, 12);
+    engine.set_module_position(4, 0, 12, true);
 
-    assert_eq!(engine.module_positions[4], (0, 12));
-    assert_eq!(engine.module_positions[2], (0, 22));
-    assert_eq!(engine.module_positions[3], (0, 32));
+    assert_eq!(engine.module_positions[4], (0, 20));
+    assert_eq!(engine.module_positions[2], (0, 10)); // 2 didn't move
+    assert_eq!(engine.module_positions[3], (0, 30)); // 3 pushed to 30
 
     // Reset for next part
     engine.clear();
@@ -802,7 +791,7 @@ fn test_coverage_edge_cases() {
     // Audio output 0. Remove 1.
     engine.set_audio_output_module(0);
 
-    engine.remove_module(1);
+    engine.remove_module(1, true);
 
     // Check cable: 2->0 becomes 1->0.
     let c = &engine.cables()[0];

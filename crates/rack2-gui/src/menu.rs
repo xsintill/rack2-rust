@@ -1157,15 +1157,8 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             }
 
             // Smart rearrangement
-            let mut smart_rearrange = true;
-            if ui
-                .checkbox(
-                    &mut smart_rearrange,
-                    RichText::new("Smart rearrangement").color(Color32::RED),
-                )
-                .clicked()
-            {
-                println!("Smart rearrangement clicked");
+            if ui.checkbox(&mut app.settings.smart_rearrange, "Smart rearrangement").clicked() {
+                app.settings.save(app.project_manager.user_dir_override.as_ref());
             }
 
             // Use dark panels
