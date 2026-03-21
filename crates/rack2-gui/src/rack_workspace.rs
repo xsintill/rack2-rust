@@ -217,12 +217,22 @@ impl RackWorkspace {
             !ui.input(|i| i.modifiers.ctrl || i.modifiers.mac_cmd)
         };
 
+        let mut pan_delta = egui::Vec2::ZERO;
+        if ui.input(|i| i.pointer.button_down(egui::PointerButton::Middle)) || 
+           (ui.input(|i| i.pointer.button_down(egui::PointerButton::Primary) && i.modifiers.alt)) {
+            pan_delta = ui.input(|i| i.pointer.delta());
+        }
+
         egui::ScrollArea::both()
             .enable_scrolling(allow_scroll && self.drag_state.is_none() && !self.cable_hovered)
+            .drag_to_scroll(false)
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .show(ui, |ui| {
                 if self.manual_scroll_delta != egui::Vec2::ZERO {
                     ui.scroll_with_delta(self.manual_scroll_delta);
+                }
+                if pan_delta != egui::Vec2::ZERO {
+                    ui.scroll_with_delta(pan_delta);
                 }
 
                 // Recalculate unit sizes in case zoom changed
@@ -657,7 +667,7 @@ impl RackWorkspace {
                 }
 
                 // Selection Rect Logic
-                if ui.input(|i| i.pointer.primary_pressed())
+                if ui.input(|i| i.pointer.primary_pressed() && !i.modifiers.alt)
                     && self.module_drag.is_none()
                     && self.drag_state.is_none()
                     && !self.cable_hovered

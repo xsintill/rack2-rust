@@ -1,4 +1,37 @@
 #[test]
+fn test_workspace_panning_middle_click() {
+    use crate::test_utils::{create_test_app, GuiTester};
+    use eframe::egui::{PointerButton, Pos2};
+
+    let mut app = create_test_app();
+    let mut tester = GuiTester::new();
+
+    // Start drag
+    tester.run_frame(&mut app, |ctx, app| {
+        let mut input = eframe::egui::RawInput::default();
+        input.events.push(eframe::egui::Event::PointerMoved(Pos2::new(100.0, 100.0)));
+        input.events.push(eframe::egui::Event::PointerButton {
+            pos: Pos2::new(100.0, 100.0),
+            button: PointerButton::Middle,
+            pressed: true,
+            modifiers: eframe::egui::Modifiers::NONE,
+        });
+        ctx.begin_frame(input);
+        app.update_ui(ctx);
+    });
+
+    // Move
+    tester.run_frame(&mut app, |ctx, app| {
+        let mut input = eframe::egui::RawInput::default();
+        input.events.push(eframe::egui::Event::PointerMoved(Pos2::new(150.0, 150.0)));
+        ctx.begin_frame(input);
+        app.update_ui(ctx);
+    });
+
+    // We mostly just ensure it doesn't crash and goes through the pan logic.
+}
+
+#[test]
 fn test_workspace_selection_modifier() {
     use crate::test_utils::{create_test_app, GuiTester};
     use eframe::egui::Pos2;
