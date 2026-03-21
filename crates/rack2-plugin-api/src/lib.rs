@@ -53,6 +53,14 @@ pub trait Module {
     fn dark_panel_color(&self) -> (u8, u8, u8) {
         (42, 42, 42)
     }
+
+    // Lights
+    fn num_lights(&self) -> usize {
+        0
+    }
+    fn get_light(&self, _light: usize) -> f32 {
+        0.0
+    }
 }
 
 #[cfg(test)]

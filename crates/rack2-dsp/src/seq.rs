@@ -12,6 +12,7 @@ pub struct Sequencer {
     cv_output: Vec<f32>,
     gate_output: Vec<f32>,
     gate_timer: f32, // For gate duration
+    lights: [f32; 8],
 }
 
 impl Default for Sequencer {
@@ -33,6 +34,7 @@ impl Sequencer {
             cv_output: vec![0.0; 64],
             gate_output: vec![0.0; 64],
             gate_timer: 0.0,
+            lights: [0.0; 8],
         }
     }
 }
@@ -75,6 +77,19 @@ impl Module for Sequencer {
                 self.gate_timer -= dt;
             } else {
                 self.gate_output[i] = 0.0;
+            }
+
+            // Update lights (Instant response for current step)
+            for j in 0..8 {
+                if j == self.step {
+                    self.lights[j] = 1.0;
+                } else {
+                    // Fast exponential decay to handle GUI aliasing
+                    self.lights[j] -= self.lights[j] * 5.0 * dt;
+                    if self.lights[j] < 0.01 {
+                        self.lights[j] = 0.0;
+                    }
+                }
             }
         }
     }
@@ -131,6 +146,18 @@ impl Module for Sequencer {
 
     fn param_range(&self, _param: usize) -> std::ops::RangeInclusive<f32> {
         0.0..=1.0
+    }
+
+    fn num_lights(&self) -> usize {
+        self.num_steps
+    }
+
+    fn get_light(&self, light: usize) -> f32 {
+        if light < 8 {
+            self.lights[light]
+        } else {
+            0.0
+        }
     }
 }
 

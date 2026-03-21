@@ -678,7 +678,8 @@ fn draw_param_knob(
 
     let knob_diameter = 30.0 * ctx.zoom;
     let label_height = 12.0 * ctx.zoom;
-    let total_height = knob_diameter + label_height + 4.0 * ctx.zoom;
+    let led_height = if module.num_lights() > p { 14.0 * ctx.zoom } else { 0.0 };
+    let total_height = knob_diameter + label_height + led_height + 4.0 * ctx.zoom;
 
     let (rect, response) =
         ui.allocate_at_least(egui::vec2(ui.available_width(), total_height), egui::Sense::drag());
@@ -690,7 +691,8 @@ fn draw_param_knob(
     // Common setup for Rotary modes
     let center_x = rect.center().x;
     let knob_diameter = 30.0 * ctx.zoom;
-    let center_y = rect.min.y + knob_diameter / 2.0 + 2.0 * ctx.zoom;
+    let led_center_y = rect.min.y + led_height / 2.0;
+    let center_y = rect.min.y + led_height + knob_diameter / 2.0 + 2.0 * ctx.zoom;
     let center = egui::pos2(center_x, center_y);
     let min_angle_deg: f32 = -135.0;
     let max_angle_deg: f32 = 135.0;
@@ -904,6 +906,44 @@ fn draw_param_knob(
         egui::FontId::proportional(10.0 * ctx.zoom),
         Color32::from_gray(200),
     );
+
+    // Draw LED if applicable
+    if module.num_lights() > p {
+        let light_val = module.get_light(p);
+
+        let color = if light_val > 0.0 {
+            // Bright green
+            let brightness = light_val.clamp(0.0, 1.0);
+            let r = (0.0 + 50.0 * brightness) as u8;
+            let g = (100.0 + 155.0 * brightness) as u8;
+            let b = (0.0 + 50.0 * brightness) as u8;
+            Color32::from_rgb(r, g, b)
+        } else {
+            // Dark green/off
+            Color32::from_rgb(10, 30, 10)
+        };
+
+        let led_radius = 4.0 * ctx.zoom;
+        let led_center = egui::pos2(center_x, led_center_y);
+
+        // Halo effect
+        if light_val > 0.5 {
+            let halo_color = Color32::from_rgba_unmultiplied(
+                color.r(),
+                color.g(),
+                color.b(),
+                100, // Alpha
+            );
+            ui.painter().circle_filled(led_center, led_radius * 2.0, halo_color);
+        }
+
+        ui.painter().circle_filled(led_center, led_radius, color);
+        ui.painter().circle_stroke(
+            led_center,
+            led_radius,
+            Stroke::new(1.0, Color32::from_gray(50)),
+        );
+    }
 
     if changed {
         if ui.input(|i| i.modifiers.shift) {
