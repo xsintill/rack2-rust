@@ -218,8 +218,10 @@ impl RackWorkspace {
         };
 
         let mut pan_delta = egui::Vec2::ZERO;
-        if ui.input(|i| i.pointer.button_down(egui::PointerButton::Middle)) || 
-           (ui.input(|i| i.pointer.button_down(egui::PointerButton::Primary) && i.modifiers.alt)) {
+        if ui.input(|i| i.pointer.button_down(egui::PointerButton::Middle))
+            || (ui
+                .input(|i| i.pointer.button_down(egui::PointerButton::Primary) && i.modifiers.alt))
+        {
             pan_delta = ui.input(|i| i.pointer.delta());
         }
 
@@ -748,9 +750,10 @@ impl RackWorkspace {
                 }
 
                 // Make sure the ScrollArea knows how big the content is, and allow scrolling far beyond it
-                if content_rect.is_positive() {
+                let bg_rect = if content_rect.is_positive() {
                     let expanded_rect = content_rect.expand(2000.0 * self.zoom);
                     ui.allocate_rect(expanded_rect, egui::Sense::hover());
+                    expanded_rect
                 } else {
                     // Empty workspace, just allocate a huge area so we can still pan
                     let center = start_pos;
@@ -759,6 +762,45 @@ impl RackWorkspace {
                         egui::vec2(4000.0, 4000.0) * self.zoom,
                     );
                     ui.allocate_rect(huge_rect, egui::Sense::hover());
+                    huge_rect
+                };
+
+                // Add context menu using a dedicated invisible interact area to avoid stealing clicks from modules
+                if !any_module_hovered && !self.cable_hovered {
+                    if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
+                        if bg_rect.contains(pos) {
+                            let dummy = ui.allocate_rect(
+                                egui::Rect::from_min_size(pos, egui::vec2(1.0, 1.0)),
+                                egui::Sense::click(),
+                            );
+                            dummy.context_menu(|ui| {
+                                ui.menu_button("Add Module", |ui| {
+                                    let modules = [
+                                        "SineOsc",
+                                        "Gain",
+                                        "VCF",
+                                        "ADSR",
+                                        "VCA",
+                                        "LFO",
+                                        "Sequencer",
+                                        "MidiInput",
+                                        "AudioOutput",
+                                        "Distortion",
+                                        "DR909",
+                                        "Mixer",
+                                    ];
+                                    for m in modules {
+                                        if ui.button(m).clicked() {
+                                            if let Some(module) = rack2_loader::create_module(m) {
+                                                engine_guard.register_module(module);
+                                            }
+                                            ui.close_menu();
+                                        }
+                                    }
+                                });
+                            });
+                        }
+                    }
                 }
             });
     }
