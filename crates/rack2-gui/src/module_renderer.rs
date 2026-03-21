@@ -117,8 +117,19 @@ pub fn draw_module(
                     // Params
                     if module.num_params() > 0 {
                         ui.label("Parameters:");
-                        for p in 0..module.num_params() {
-                            draw_param_knob(ui, i, p, module, ctx);
+                        if module.name() == "Sequencer" && module.num_params() == 8 {
+                            ui.columns(4, |columns| {
+                                for (col, column_ui) in columns.iter_mut().enumerate().take(4) {
+                                    column_ui.vertical(|ui| {
+                                        draw_param_knob(ui, i, col, module, ctx);
+                                        draw_param_knob(ui, i, col + 4, module, ctx);
+                                    });
+                                }
+                            });
+                        } else {
+                            for p in 0..module.num_params() {
+                                draw_param_knob(ui, i, p, module, ctx);
+                            }
                         }
                         ui.separator();
                     }

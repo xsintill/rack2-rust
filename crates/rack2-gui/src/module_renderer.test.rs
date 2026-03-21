@@ -21,6 +21,15 @@ impl MockModule {
             outputs: vec![vec![0.0; 128]; num_outputs],
         }
     }
+
+    fn new_sequencer() -> Self {
+        Self {
+            name: "Sequencer".to_string(),
+            params: vec![0.5; 8],
+            inputs: vec![vec![0.0; 128]; 2],
+            outputs: vec![vec![0.0; 128]; 2],
+        }
+    }
 }
 
 impl Module for MockModule {
@@ -235,6 +244,52 @@ fn test_draw_module_header_drag() {
             );
 
             assert!(ctx.module_drag.is_some());
+        });
+    });
+}
+
+#[test]
+fn test_draw_module_sequencer() {
+    let ctx = Context::default();
+    let _ = ctx.run(RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let mut module = MockModule::new_sequencer();
+            let mut dummy_md = None;
+            let mut dummy_pl = HashMap::new();
+            let mut dummy_hp = None;
+            let mut dummy_pia = false;
+            let mut dummy_ca = Vec::new();
+            let mut dummy_ds = None;
+            let mut dummy_suc = false;
+            let mut dummy_sc = None;
+            let mut dummy_id = false;
+            let mut dummy_up = None;
+            let mut dummy_selection = std::collections::HashSet::new();
+            let mut settings = AppSettings::default();
+            let mut render_ctx = create_render_ctx(
+                &mut dummy_md,
+                &mut dummy_pl,
+                &mut dummy_hp,
+                &mut dummy_pia,
+                &[],
+                &mut dummy_ca,
+                &mut dummy_ds,
+                &mut dummy_suc,
+                &mut dummy_sc,
+                &mut dummy_selection,
+                &mut dummy_id,
+                &[(0, 0)],
+                &mut dummy_up,
+                &mut settings,
+            );
+            draw_module(
+                ui,
+                0,
+                &mut module,
+                Rect::from_min_size(Pos2::ZERO, Vec2::new(200.0, 400.0)),
+                false,
+                &mut render_ctx,
+            );
         });
     });
 }
