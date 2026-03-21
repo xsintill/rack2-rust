@@ -10,6 +10,7 @@ pub mod env;
 pub mod filter;
 pub mod lfo;
 pub mod midi;
+pub mod mixer;
 pub mod osc;
 pub mod output;
 pub mod seq;

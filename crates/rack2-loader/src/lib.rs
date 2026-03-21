@@ -7,6 +7,7 @@ use rack2_dsp::{
     filter::VCF,
     lfo::LFO,
     midi::MidiInput,
+    mixer::Mixer,
     osc::SineOsc,
     output::AudioOutput,
     seq::Sequencer,
@@ -30,6 +31,7 @@ pub fn create_module(kind: &str) -> Option<Box<dyn Module + Send>> {
         "AudioOutput" => Some(Box::new(AudioOutput::new())),
         "Distortion" => Some(Box::new(Distortion::new())),
         "DR909" => Some(Box::new(Dr909::new())),
+        "Mixer" => Some(Box::new(Mixer::new())),
         _ => None,
     }
 }
@@ -85,7 +87,13 @@ pub fn load_from_json_offset(
     for cable in &patch.cables {
         let src_idx = id_map.get(&cable.from_module).ok_or("Cable source module not found")?;
         let dst_idx = id_map.get(&cable.to_module).ok_or("Cable dest module not found")?;
-        engine.add_cable(*src_idx as u32, cable.from_port, *dst_idx as u32, cable.to_port, cable.color.clone());
+        engine.add_cable(
+            *src_idx as u32,
+            cable.from_port,
+            *dst_idx as u32,
+            cable.to_port,
+            cable.color.clone(),
+        );
     }
 
     Ok(())

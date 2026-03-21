@@ -41,6 +41,11 @@ pub trait Module {
         None
     }
 
+    fn get_string_param(&self, _param: usize) -> String {
+        String::new()
+    }
+    fn set_string_param(&mut self, _param: usize, _value: String) {}
+
     // Layout
     fn hp(&self) -> usize {
         10

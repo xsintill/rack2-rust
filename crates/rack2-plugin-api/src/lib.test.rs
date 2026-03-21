@@ -45,7 +45,25 @@ fn test_default_methods() {
     assert_eq!(module.output_name(0), "Output 1");
     assert_eq!(module.param_range(0), 0.0..=1.0);
     assert_eq!(module.param_quantize_step(0), None);
-
-    // Layout
+    
+    // Test string params
+    assert_eq!(module.get_string_param(0), "");
+    module.set_string_param(0, "test".to_string());
+    
+    // Test default methods
+    module.process(&[], &mut []);
+    module.process_block(0, 44100.0);
+    module.set_input_channels(0, 1);
+    assert_eq!(module.get_output_channels(0), 1);
+    
+    // Test HP
     assert_eq!(module.hp(), 10);
+    
+    // Theming
+    assert_eq!(module.light_panel_color(), (235, 235, 235));
+    assert_eq!(module.dark_panel_color(), (42, 42, 42));
+    
+    // Lights
+    assert_eq!(module.num_lights(), 0);
+    assert_eq!(module.get_light(0), 0.0);
 }
