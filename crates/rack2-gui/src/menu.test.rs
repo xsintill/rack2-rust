@@ -335,7 +335,9 @@ fn test_view_menu_checkboxes() {
     assert!(tester.click(&mut app, "Smart rearrangement"));
 
     // "Use dark panels if available"
+    assert!(!app.settings.prefer_dark_panels);
     assert!(tester.click(&mut app, "Use dark panels if available"));
+    assert!(app.settings.prefer_dark_panels);
 }
 
 #[test]

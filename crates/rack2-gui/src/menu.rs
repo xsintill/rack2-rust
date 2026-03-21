@@ -1184,11 +1184,12 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             }
 
             // Use dark panels
-            let mut dark_panels = app.settings.prefer_dark_panels;
-            if ui.checkbox(&mut dark_panels, "Use dark panels if available").clicked() {
-                app.settings.prefer_dark_panels = dark_panels;
+            if ui
+                .checkbox(&mut app.settings.prefer_dark_panels, "Use dark panels if available")
+                .clicked()
+            {
                 app.settings.save(app.project_manager.user_dir_override.as_ref());
-                println!("Dark panels toggled: {}", dark_panels);
+                println!("Dark panels toggled: {}", app.settings.prefer_dark_panels);
             }
         });
     });

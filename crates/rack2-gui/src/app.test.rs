@@ -552,3 +552,12 @@ fn test_mouse_wheel_zoom_interaction() {
     // Zoom should remain unchanged
     assert_eq!(app.workspace.zoom, zoomed_val);
 }
+
+#[test]
+fn test_prefer_dark_panels_persistence() {
+    let settings =
+        crate::settings_manager::AppSettings { prefer_dark_panels: true, ..Default::default() };
+    let json = serde_json::to_string(&settings).unwrap();
+    let loaded: crate::settings_manager::AppSettings = serde_json::from_str(&json).unwrap();
+    assert!(loaded.prefer_dark_panels);
+}

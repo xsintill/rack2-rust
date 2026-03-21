@@ -167,3 +167,12 @@ fn test_settings_partial_load() {
     
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
+#[test]
+fn test_prefer_dark_panels_persistence() {
+    use crate::settings_manager::AppSettings;
+    let settings = AppSettings { prefer_dark_panels: true, ..Default::default() };
+    let json = serde_json::to_string(&settings).unwrap();
+    println!("JSON: {}", json);
+    let loaded: AppSettings = serde_json::from_str(&json).unwrap();
+    assert!(loaded.prefer_dark_panels);
+}
