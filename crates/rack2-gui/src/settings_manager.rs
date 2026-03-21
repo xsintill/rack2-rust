@@ -52,8 +52,20 @@ pub struct AppSettings {
     pub lock_modules: bool,
     #[serde(default = "default_smart_rearrange")]
     pub smart_rearrange: bool,
+    #[serde(default = "default_prefer_dark_panels")]
+    pub prefer_dark_panels: bool,
+    #[serde(default = "default_mouse_wheel_zoom")]
+    pub mouse_wheel_zoom: bool,
     #[serde(skip)]
     pub next_cable_color_index: usize,
+}
+
+fn default_mouse_wheel_zoom() -> bool {
+    false
+}
+
+fn default_prefer_dark_panels() -> bool {
+    false
 }
 
 fn default_smart_rearrange() -> bool {
@@ -143,6 +155,8 @@ impl Default for AppSettings {
             knob_scroll_sensitivity: default_knob_scroll_sensitivity(),
             lock_modules: default_lock_modules(),
             smart_rearrange: default_smart_rearrange(),
+            prefer_dark_panels: default_prefer_dark_panels(),
+            mouse_wheel_zoom: default_mouse_wheel_zoom(),
             next_cable_color_index: 0,
         }
     }

@@ -25,6 +25,7 @@ impl ProjectManager {
         AppSettings::get_user_dir(self.user_dir_override.as_ref())
     }
 
+    #[allow(dead_code)]
     pub fn get_default_template_path() -> Option<PathBuf> {
         AppSettings::get_default_user_dir().map(|dir| dir.join("template.rack"))
     }
@@ -33,6 +34,7 @@ impl ProjectManager {
         self.get_user_dir().map(|dir| dir.join("template.rack"))
     }
 
+    #[allow(dead_code)]
     pub fn get_default_autosave_path() -> Option<PathBuf> {
         AppSettings::get_default_user_dir().map(|dir| dir.join("autosave.rack"))
     }
@@ -110,6 +112,7 @@ impl ProjectManager {
         }
     }
 
+    #[allow(dead_code)]
     pub fn load_startup_state(&mut self, engine: &mut Engine, settings: &AppSettings) -> String {
         // Try to load autosave first
         if let Some(autosave_path) = Self::get_default_autosave_path() {

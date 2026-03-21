@@ -1183,9 +1183,7 @@ fn test_draw_module_locked_no_drag() {
             let mut dummy_id = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
-            let mut settings = AppSettings::default();
-            // Lock modules!
-            settings.lock_modules = true;
+            let mut settings = AppSettings { lock_modules: true, ..Default::default() };
 
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
@@ -1236,8 +1234,7 @@ fn test_draw_module_locked_no_drag() {
             let mut dummy_id = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
-            let mut settings = AppSettings::default();
-            settings.lock_modules = true;
+            let mut settings = AppSettings { lock_modules: true, ..Default::default() };
 
             let mut ctx = create_render_ctx(
                 &mut dummy_md,
@@ -1283,8 +1280,7 @@ fn test_draw_module_locked_no_drag() {
             let mut dummy_id = false;
             let mut dummy_up = None;
             let mut dummy_selection = std::collections::HashSet::new();
-            let mut settings = AppSettings::default();
-            settings.lock_modules = true;
+            let mut settings = AppSettings { lock_modules: true, ..Default::default() };
 
             let mut ctx = create_render_ctx(
                 &mut module_drag,

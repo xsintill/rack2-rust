@@ -687,6 +687,29 @@ fn test_open_user_folder() {
 }
 
 #[test]
+fn test_mouse_wheel_zoom_menu() {
+    let mut app = create_test_app();
+    let mut tester = GuiTester::new();
+
+    // Default is false
+    assert!(!app.settings.mouse_wheel_zoom);
+
+    assert!(tester.click(&mut app, "View"));
+    assert!(tester.click(&mut app, "Mouse wheel"));
+    let os_ctrl_name = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+
+    // Click the "Zoom" option to set it to true
+    assert!(tester.click(&mut app, &format!("Zoom ({} to scroll)", os_ctrl_name)));
+    assert!(app.settings.mouse_wheel_zoom);
+
+    // Click the "Scroll" option to set it to false
+    assert!(tester.click(&mut app, "View"));
+    assert!(tester.click(&mut app, "Mouse wheel"));
+    assert!(tester.click(&mut app, &format!("Scroll ({} to zoom)", os_ctrl_name)));
+    assert!(!app.settings.mouse_wheel_zoom);
+}
+
+#[test]
 fn test_auto_hide_menu_logic_extended() {
     let mut app = create_test_app();
     let mut tester = GuiTester::new();

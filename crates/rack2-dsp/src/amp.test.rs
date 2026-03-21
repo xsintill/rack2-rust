@@ -206,8 +206,8 @@ fn test_vca_module() {
 
     {
         let input = vca.get_input_buffer(0).unwrap();
-        for i in 0..block_size {
-            input[i] = 1.0;
+        for item in input.iter_mut().take(block_size) {
+            *item = 1.0;
         }
     }
     {

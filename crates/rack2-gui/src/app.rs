@@ -43,6 +43,7 @@ impl RackApp {
         self.project_manager.get_template_path()
     }
 
+    #[allow(dead_code)]
     pub fn get_autosave_path(&self) -> Option<PathBuf> {
         self.project_manager.get_autosave_path()
     }
@@ -68,6 +69,7 @@ impl RackApp {
         self.project_manager.save_autosave(&engine);
     }
 
+    #[allow(dead_code)]
     pub fn new(cc: &eframe::CreationContext) -> Self {
         // Initialize Engine
         let graph = Graph::default();
@@ -148,6 +150,7 @@ impl RackApp {
         self.selection_manager.select_all(&engine);
     }
 
+    #[allow(dead_code)]
     pub fn push_undo_state(&mut self, action_name: &str) {
         let engine = self.engine.lock().unwrap();
         let patch = engine.to_patch();
@@ -307,10 +310,34 @@ impl RackApp {
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
 
         // Handle Zoom
-        let zoom_delta = ctx.input(|i| i.zoom_delta());
-        if zoom_delta != 1.0 {
-            self.workspace.zoom = (self.workspace.zoom * zoom_delta).clamp(0.25, 4.0);
+        let mut actual_zoom_delta = 1.0;
+        let mut manual_scroll_delta = egui::Vec2::ZERO;
+
+        ctx.input_mut(|i| {
+            if self.settings.mouse_wheel_zoom {
+                // Mouse wheel zooms, Ctrl pans
+                if i.raw_scroll_delta.y != 0.0 {
+                    let z = (i.raw_scroll_delta.y * 0.005).exp();
+                    actual_zoom_delta *= z;
+                    i.smooth_scroll_delta = egui::Vec2::ZERO;
+                    i.raw_scroll_delta = egui::Vec2::ZERO;
+                }
+
+                let z_delta = i.zoom_delta();
+                if z_delta != 1.0 {
+                    let scroll_y = z_delta.ln() / 0.005;
+                    manual_scroll_delta.y += scroll_y;
+                    i.events.retain(|e| !matches!(e, egui::Event::Zoom(_)));
+                }
+            } else {
+                actual_zoom_delta = i.zoom_delta();
+            }
+        });
+
+        if actual_zoom_delta != 1.0 {
+            self.workspace.zoom = (self.workspace.zoom * actual_zoom_delta).clamp(0.25, 4.0);
         }
+        self.workspace.manual_scroll_delta = manual_scroll_delta;
 
         // Apply Zoom locally to Rack, not globally
         let _zoom = self.workspace.zoom;

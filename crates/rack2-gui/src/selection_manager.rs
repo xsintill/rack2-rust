@@ -16,6 +16,7 @@ pub struct SelectionManager {
 }
 
 impl SelectionManager {
+    #[allow(dead_code)]
     pub fn new() -> Self {
         Self::default()
     }

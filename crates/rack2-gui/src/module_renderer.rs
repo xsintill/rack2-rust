@@ -22,7 +22,14 @@ pub fn draw_module(
 ) {
     // Create a child UI at the specific rect
     let mut ui = ui.child_ui(rect, egui::Layout::top_down(egui::Align::Min));
-    // ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0, Color32::RED)); // Debug bounds
+
+    // Adjust text color based on theme
+    let is_dark_panel = ctx.settings.prefer_dark_panels;
+    if is_dark_panel {
+        ui.style_mut().visuals.override_text_color = Some(Color32::WHITE);
+    } else {
+        ui.style_mut().visuals.override_text_color = Some(Color32::BLACK);
+    }
 
     let is_dragged = ctx.module_drag.as_ref().is_some_and(|d| d.index == i);
     let is_selected = ctx.selected_modules.contains(&i);
@@ -38,8 +45,20 @@ pub fn draw_module(
     };
 
     // Draw Module Background
-    ui.painter().rect_filled(rect, 3.0, scale_color(Color32::from_rgb(40, 40, 40)));
-    ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, scale_color(Color32::from_gray(80))));
+    let (r, g, b) = if ctx.settings.prefer_dark_panels {
+        module.dark_panel_color()
+    } else {
+        module.light_panel_color()
+    };
+    ui.painter().rect_filled(rect, 3.0, scale_color(Color32::from_rgb(r, g, b)));
+
+    // Stroke
+    let stroke_color = if ctx.settings.prefer_dark_panels {
+        Color32::from_gray(80)
+    } else {
+        Color32::from_gray(180)
+    };
+    ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, scale_color(stroke_color)));
 
     ui.push_id(i, |ui| {
         ui.vertical(|ui| {

@@ -693,8 +693,30 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             }
 
             // Mouse wheel
-            ui.menu_button(RichText::new("Mouse wheel").color(Color32::RED), |ui| {
-                ui.label(RichText::new("Scroll (Ctrl to zoom)").color(Color32::RED));
+            let os_ctrl_name = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+            ui.menu_button("Mouse wheel", |ui| {
+                if ui
+                    .radio_value(
+                        &mut app.settings.mouse_wheel_zoom,
+                        false,
+                        format!("Scroll ({} to zoom)", os_ctrl_name),
+                    )
+                    .clicked()
+                {
+                    app.settings.save(app.project_manager.user_dir_override.as_ref());
+                    ui.close_menu();
+                }
+                if ui
+                    .radio_value(
+                        &mut app.settings.mouse_wheel_zoom,
+                        true,
+                        format!("Zoom ({} to scroll)", os_ctrl_name),
+                    )
+                    .clicked()
+                {
+                    app.settings.save(app.project_manager.user_dir_override.as_ref());
+                    ui.close_menu();
+                }
             });
 
             ui.separator();
@@ -1162,15 +1184,11 @@ fn render_menu_items(ui: &mut egui::Ui, ctx: &egui::Context, app: &mut RackApp, 
             }
 
             // Use dark panels
-            let mut dark_panels = true;
-            if ui
-                .checkbox(
-                    &mut dark_panels,
-                    RichText::new("Use dark panels if available").color(Color32::RED),
-                )
-                .clicked()
-            {
-                println!("Dark panels clicked");
+            let mut dark_panels = app.settings.prefer_dark_panels;
+            if ui.checkbox(&mut dark_panels, "Use dark panels if available").clicked() {
+                app.settings.prefer_dark_panels = dark_panels;
+                app.settings.save(app.project_manager.user_dir_override.as_ref());
+                println!("Dark panels toggled: {}", dark_panels);
             }
         });
     });

@@ -52,6 +52,8 @@ pub fn create_test_app() -> RackApp {
             knob_scroll_sensitivity: 1.0,
             lock_modules: false,
             smart_rearrange: true,
+            prefer_dark_panels: false,
+            mouse_wheel_zoom: false,
             next_cable_color_index: 0,
         },
         help_open: false,
@@ -72,6 +74,29 @@ pub struct GuiTester {
 impl GuiTester {
     pub fn new() -> Self {
         Self { ctx: egui::Context::default(), last_mouse_pos: Pos2::default(), fullscreen: false }
+    }
+
+    pub fn run_frame_with_input<F>(
+        &mut self,
+        app: &mut RackApp,
+        mut input: egui::RawInput,
+        mut closure: F,
+    ) -> egui::FullOutput
+    where
+        F: FnMut(&egui::Context, &mut RackApp),
+    {
+        input.focused = true;
+        if input.screen_rect.is_none() {
+            input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1024.0, 768.0)));
+        }
+        input.events.push(egui::Event::PointerMoved(self.last_mouse_pos));
+
+        let viewport = ViewportInfo { fullscreen: Some(self.fullscreen), ..Default::default() };
+        input.viewports.insert(ViewportId::ROOT, viewport);
+
+        self.ctx.run(input, |ctx| {
+            closure(ctx, app);
+        })
     }
 
     pub fn run_frame<F>(&mut self, app: &mut RackApp, mut closure: F) -> egui::FullOutput

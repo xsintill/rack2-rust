@@ -497,30 +497,58 @@ fn test_zoom_interaction() {
     assert_eq!(app.workspace.zoom, 1.0);
 
     // Simulate zoom in
-    tester.run_frame(&mut app, |ctx, app| {
-        let input = eframe::egui::RawInput {
-            events: vec![eframe::egui::Event::Zoom(1.2)],
-            ..Default::default()
-        };
-        ctx.begin_frame(input);
+    let mut input_in = eframe::egui::RawInput::default();
+    input_in.events.push(eframe::egui::Event::Zoom(1.2));
+    tester.run_frame_with_input(&mut app, input_in, |ctx, app| {
         app.update_ui(ctx);
     });
 
     // Should be zoomed in
-    // Note: ctx.input().zoom_delta() aggregates Zoom events.
-    // 1.0 * 1.2 = 1.2
     assert!(app.workspace.zoom > 1.0);
     let zoomed_val = app.workspace.zoom;
 
     // Simulate zoom out
-    tester.run_frame(&mut app, |ctx, app| {
-        let input = eframe::egui::RawInput {
-            events: vec![eframe::egui::Event::Zoom(0.5)],
-            ..Default::default()
-        };
-        ctx.begin_frame(input);
+    let mut input_out = eframe::egui::RawInput::default();
+    input_out.events.push(eframe::egui::Event::Zoom(0.5));
+    tester.run_frame_with_input(&mut app, input_out, |ctx, app| {
         app.update_ui(ctx);
     });
 
     assert!(app.workspace.zoom < zoomed_val);
+}
+
+#[test]
+fn test_mouse_wheel_zoom_interaction() {
+    use crate::test_utils::{create_test_app, GuiTester};
+
+    let mut app = create_test_app();
+    app.settings.mouse_wheel_zoom = true;
+    let mut tester = GuiTester::new();
+
+    // Initial zoom
+    assert_eq!(app.workspace.zoom, 1.0);
+
+    // Simulate regular scroll - should act as zoom
+    tester.run_frame(&mut app, |ctx, app| {
+        app.update_ui(ctx);
+    }); // let egui process initial state
+
+    tester.run_frame(&mut app, |ctx, app| {
+        ctx.input_mut(|i| i.raw_scroll_delta.y = 100.0);
+        app.update_ui(ctx);
+    });
+
+    // Zoom should have increased
+    assert!(app.workspace.zoom > 1.0);
+    let zoomed_val = app.workspace.zoom;
+
+    // Simulate Ctrl+Scroll - Egui translates this to a Zoom event
+    // When mouse_wheel_zoom is true, Zoom event should NOT zoom, but pan
+    tester.run_frame(&mut app, |ctx, app| {
+        ctx.input_mut(|i| i.events.push(eframe::egui::Event::Zoom(1.5)));
+        app.update_ui(ctx);
+    });
+
+    // Zoom should remain unchanged
+    assert_eq!(app.workspace.zoom, zoomed_val);
 }

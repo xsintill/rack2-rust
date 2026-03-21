@@ -94,6 +94,7 @@ pub struct RackWorkspace {
     pub selection_start_modules: Option<HashSet<usize>>,
     pub grid_start_pos: Option<Pos2>,
     pub pending_zoom_to_fit: bool,
+    pub manual_scroll_delta: egui::Vec2,
 }
 
 impl Default for RackWorkspace {
@@ -110,6 +111,7 @@ impl Default for RackWorkspace {
             selection_start_modules: None,
             grid_start_pos: None,
             pending_zoom_to_fit: false,
+            manual_scroll_delta: egui::Vec2::ZERO,
         }
     }
 }
@@ -209,12 +211,20 @@ impl RackWorkspace {
 
         let zoom = self.zoom; // Copy for closure
 
+        let allow_scroll = if settings.mouse_wheel_zoom {
+            true
+        } else {
+            !ui.input(|i| i.modifiers.ctrl || i.modifiers.mac_cmd)
+        };
+
         egui::ScrollArea::both()
-            .enable_scrolling(
-                !ui.input(|i| i.modifiers.ctrl) && self.drag_state.is_none() && !self.cable_hovered,
-            )
+            .enable_scrolling(allow_scroll && self.drag_state.is_none() && !self.cable_hovered)
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .show(ui, |ui| {
+                if self.manual_scroll_delta != egui::Vec2::ZERO {
+                    ui.scroll_with_delta(self.manual_scroll_delta);
+                }
+
                 // Recalculate unit sizes in case zoom changed
                 let hp_width = HP_WIDTH * self.zoom;
                 let row_height = ROW_HEIGHT * self.zoom;
@@ -259,6 +269,8 @@ impl RackWorkspace {
                 }
 
                 let mut undo_param_change = None;
+
+                let mut content_rect = egui::Rect::NOTHING;
 
                 let mut any_module_hovered = false;
                 {
@@ -308,6 +320,8 @@ impl RackWorkspace {
                                 egui::vec2(module.hp() as f32 * hp_width, row_height),
                             );
 
+                            content_rect = content_rect.union(rect);
+
                             if let Some(pointer_pos) = ui.input(|i| i.pointer.hover_pos()) {
                                 if rect.contains(pointer_pos) {
                                     any_module_hovered = true;
@@ -332,7 +346,10 @@ impl RackWorkspace {
                 }
 
                 // Handle Global Cable Drop (Release outside of port)
-                if self.drag_state.is_some() && ui.input(|i| i.pointer.any_released()) && !self.drag_success {
+                if self.drag_state.is_some()
+                    && ui.input(|i| i.pointer.any_released())
+                    && !self.drag_success
+                {
                     // Dropped outside a valid port -> Remove the cable (stop dragging)
                     self.drag_state = None;
                 }
@@ -357,7 +374,12 @@ impl RackWorkspace {
                             row_height,
                         );
 
-                        engine_guard.set_module_position(drag.index, row, hp, settings.smart_rearrange);
+                        engine_guard.set_module_position(
+                            drag.index,
+                            row,
+                            hp,
+                            settings.smart_rearrange,
+                        );
                         project_manager.is_dirty = true;
                     }
                     self.module_drag = None;
@@ -713,6 +735,20 @@ impl RackWorkspace {
                             self.selection_start_modules = None;
                         }
                     }
+                }
+
+                // Make sure the ScrollArea knows how big the content is, and allow scrolling far beyond it
+                if content_rect.is_positive() {
+                    let expanded_rect = content_rect.expand(2000.0 * self.zoom);
+                    ui.allocate_rect(expanded_rect, egui::Sense::hover());
+                } else {
+                    // Empty workspace, just allocate a huge area so we can still pan
+                    let center = start_pos;
+                    let huge_rect = egui::Rect::from_center_size(
+                        center,
+                        egui::vec2(4000.0, 4000.0) * self.zoom,
+                    );
+                    ui.allocate_rect(huge_rect, egui::Sense::hover());
                 }
             });
     }

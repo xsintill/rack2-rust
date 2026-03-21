@@ -67,8 +67,8 @@ fn test_vcf_process_lowpass() {
     // Input: DC signal (1.0)
     let input = vcf.get_input_buffer(0).unwrap();
     // input.resize(block_size, 0.0); // Cannot resize slice
-    for i in 0..block_size {
-        input[i] = 1.0;
+    for item in input.iter_mut().take(block_size) {
+        *item = 1.0;
     }
 
     vcf.process_block(block_size, sample_rate);

@@ -13,6 +13,7 @@ impl Default for MidiManager {
 }
 
 impl MidiManager {
+    #[allow(dead_code)]
     pub fn new() -> Self {
         let mut midi_in_conn = None;
         let mut midi_port_name;

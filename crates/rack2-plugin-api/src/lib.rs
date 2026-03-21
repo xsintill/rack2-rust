@@ -45,6 +45,14 @@ pub trait Module {
     fn hp(&self) -> usize {
         10
     } // Width in HP units (default 10)
+
+    // Theming
+    fn light_panel_color(&self) -> (u8, u8, u8) {
+        (235, 235, 235)
+    }
+    fn dark_panel_color(&self) -> (u8, u8, u8) {
+        (42, 42, 42)
+    }
 }
 
 #[cfg(test)]

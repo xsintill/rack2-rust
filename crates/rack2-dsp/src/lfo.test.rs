@@ -133,8 +133,8 @@ fn test_lfo_reset() {
     {
         let reset_in = lfo.get_input_buffer(1).unwrap();
         // reset_in.resize(block_size, 0.0); // handled by process_block
-        for i in 0..block_size {
-            reset_in[i] = 0.0;
+        for item in reset_in.iter_mut().take(block_size) {
+            *item = 0.0;
         }
         reset_in[10] = 10.0; // Trigger
     }

@@ -59,8 +59,8 @@ fn test_distortion_process() {
     {
         let input = dist.get_input_buffer(0).unwrap();
         // Use loop to avoid resize() error if any
-        for i in 0..block_size {
-            input[i] = 0.5;
+        for item in input.iter_mut().take(block_size) {
+            *item = 0.5;
         }
     }
 

@@ -209,7 +209,7 @@ fn test_dr909_coverage_completion() {
     for p in 0..=12 {
         let _ = dr.param_name(p);
         let range = dr.param_range(p);
-        let val = dr.get_param(p);
+        let _val = dr.get_param(p);
         dr.set_param(p, *range.end());
         dr.set_param(p, *range.start());
         // Restore original value if needed, but for coverage it doesn't matter much
