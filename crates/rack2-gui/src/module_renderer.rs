@@ -12,6 +12,10 @@ use rack2_core::graph::Cable;
 #[path = "module_renderer.test.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "module_renderer_drag.test.rs"]
+mod drag_tests;
+
 pub fn draw_module(
     ui: &mut egui::Ui,
     i: usize,
@@ -23,8 +27,9 @@ pub fn draw_module(
     // Create a child UI at the specific rect
     let mut ui = ui.child_ui(rect, egui::Layout::top_down(egui::Align::Min));
 
-    // Adjust text color based on theme
-    let is_dark_panel = ctx.settings.prefer_dark_panels;
+    // Determine if we should use dark panels.
+    // The user expects modules to be dark in dark mode, even if prefer_dark_panels is unchecked.
+    let is_dark_panel = ctx.settings.prefer_dark_panels || ctx.settings.ui_theme.contains("dark");
     if is_dark_panel {
         ui.style_mut().visuals.override_text_color = Some(Color32::WHITE);
     } else {
@@ -33,31 +38,22 @@ pub fn draw_module(
 
     let is_dragged = ctx.module_drag.as_ref().is_some_and(|d| d.index == i);
     let is_selected = ctx.selected_modules.contains(&i);
-    let b = ctx.rack_brightness;
-
-    // Helper to scale color by brightness
+    let b_val = ctx.rack_brightness;
     let scale_color = |c: Color32| -> Color32 {
         Color32::from_rgb(
-            (c.r() as f32 * b) as u8,
-            (c.g() as f32 * b) as u8,
-            (c.b() as f32 * b) as u8,
+            (c.r() as f32 * b_val) as u8,
+            (c.g() as f32 * b_val) as u8,
+            (c.b() as f32 * b_val) as u8,
         )
     };
 
     // Draw Module Background
-    let (r, g, b) = if ctx.settings.prefer_dark_panels {
-        module.dark_panel_color()
-    } else {
-        module.light_panel_color()
-    };
+    let (r, g, b) =
+        if is_dark_panel { module.dark_panel_color() } else { module.light_panel_color() };
     ui.painter().rect_filled(rect, 3.0, scale_color(Color32::from_rgb(r, g, b)));
 
     // Stroke
-    let stroke_color = if ctx.settings.prefer_dark_panels {
-        Color32::from_gray(80)
-    } else {
-        Color32::from_gray(180)
-    };
+    let stroke_color = if is_dark_panel { Color32::from_gray(80) } else { Color32::from_gray(180) };
     ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, scale_color(stroke_color)));
 
     ui.push_id(i, |ui| {
@@ -145,260 +141,7 @@ pub fn draw_module(
                                     ui.label("In");
                                     for p in 0..module.num_inputs() {
                                         ui.horizontal(|ui| {
-                                            let (rect, resp) = ui.allocate_exact_size(
-                                                egui::vec2(16.0 * ctx.zoom, 16.0 * ctx.zoom),
-                                                egui::Sense::click_and_drag(),
-                                            );
-
-                                            let is_connected =
-                                                ctx.cables_snapshot.iter().any(|c| {
-                                                    c.to_module as usize == i
-                                                        && c.to_port as usize == p
-                                                });
-
-                                            // Handle Cable Drag Start / Hover / Click select
-
-                                            if resp.drag_started() {
-                                                *ctx.port_interaction_active = true;
-                                                *ctx.drag_success = false;
-                                                // Find top-most cable to this input
-                                                let mut last_idx: Option<usize> = None;
-                                                let mut last_cable: Option<Cable> = None;
-                                                for (idx, c) in
-                                                    ctx.cables_snapshot.iter().enumerate()
-                                                {
-                                                    if c.to_module as usize == i
-                                                        && c.to_port as usize == p
-                                                    {
-                                                        last_idx = Some(idx);
-                                                        last_cable = Some(c.clone());
-                                                    }
-                                                }
-
-                                                if let (Some(cable_index), Some(c)) =
-                                                    (last_idx, last_cable)
-                                                {
-                                                    ctx.cable_actions
-                                                        .push(CableAction::Remove(cable_index));
-                                                    *ctx.drag_state = Some(DragState {
-                                                        from_module: c.from_module as usize,
-                                                        from_port: c.from_port as usize,
-                                                        from_is_input: false,
-                                                        color: c.color.clone(),
-                                                    });
-                                                } else {
-                                                    // No existing cable: do not start a new cable here on simple drag
-                                                    // Prevent accidental cable creation from inputs
-                                                }
-                                            }
-
-                                            if resp.hovered() {
-                                                *ctx.port_interaction_active = true;
-                                                *ctx.hovered_port = Some((i, true, p));
-                                            }
-
-                                            if ctx.show_tooltips && resp.hovered() {
-                                                let name = module.input_name(p);
-                                                let tooltip_pos = resp.rect.max;
-                                                egui::show_tooltip_at(
-                                                    ui.ctx(),
-                                                    egui::Id::new("t_in").with(i).with(p),
-                                                    Some(tooltip_pos),
-                                                    |ui| {
-                                                        if is_connected {
-                                                            let val = module
-                                                                .get_input_buffer(p)
-                                                                .and_then(|b| b.first().copied())
-                                                                .unwrap_or(0.0);
-                                                            ui.label(format!(
-                                                                "{}: {:.2} V",
-                                                                name, val
-                                                            ));
-                                                        } else {
-                                                            ui.label(name);
-                                                        }
-                                                    },
-                                                );
-                                            }
-
-                                            if resp.clicked() {
-                                                *ctx.port_interaction_active = true;
-                                                // Select top-most cable connected into this input
-                                                let mut sel = None;
-                                                for (idx, c) in
-                                                    ctx.cables_snapshot.iter().enumerate()
-                                                {
-                                                    if c.to_module as usize == i
-                                                        && c.to_port as usize == p
-                                                    {
-                                                        sel = Some(idx);
-                                                    }
-                                                }
-                                                *ctx.selected_cable = sel;
-                                            }
-
-                                            // Handle Cable Drop
-                                            let mut dropped = false;
-                                            if let Some(drag) = ctx.drag_state {
-                                                if ui.input(|i| i.pointer.any_released())
-                                                    && resp.hovered()
-                                                    && !drag.from_is_input
-                                                {
-                                                    let color = drag.color.clone();
-                                                    ctx.cable_actions.push(CableAction::Add(
-                                                        drag.from_module as u32,
-                                                        drag.from_port as u32,
-                                                        i as u32,
-                                                        p as u32,
-                                                        color,
-                                                    ));
-                                                    dropped = true;
-                                                    *ctx.drag_success = true;
-                                                }
-                                            }
-                                            if dropped {
-                                                *ctx.drag_state = None;
-                                            }
-
-                                            // Draw the Jack
-                                            // Metallic/silver ring
-                                            ui.painter().circle_filled(
-                                                rect.center(),
-                                                8.0 * ctx.zoom,
-                                                scale_color(Color32::from_gray(200)),
-                                            );
-                                            ui.painter().circle_stroke(
-                                                rect.center(),
-                                                8.0 * ctx.zoom,
-                                                Stroke::new(
-                                                    1.0 * ctx.zoom,
-                                                    scale_color(Color32::from_gray(100)),
-                                                ),
-                                            );
-
-                                            // Inner hole
-                                            let color = if let Some(drag) = ctx.drag_state {
-                                                if !drag.from_is_input && resp.hovered() {
-                                                    Color32::WHITE
-                                                } else if is_connected {
-                                                    let val = module
-                                                        .get_input_buffer(p)
-                                                        .and_then(|b| b.first().copied())
-                                                        .unwrap_or(0.0);
-
-                                                    // Map voltage to brightness.
-                                                    // 0V -> Dim Green (Active/Connected)
-                                                    // High V -> Bright Green/White
-                                                    let brightness =
-                                                        (val.abs() / 10.0).clamp(0.0, 1.0);
-
-                                                    // Dim Green: (0, 100, 0)
-                                                    // Bright Green: (100, 255, 100)
-                                                    let r = (0.0 + 100.0 * brightness) as u8;
-                                                    let g = (100.0 + 155.0 * brightness) as u8;
-                                                    let b = (0.0 + 100.0 * brightness) as u8;
-
-                                                    Color32::from_rgb(r, g, b)
-                                                } else {
-                                                    scale_color(Color32::from_rgb(10, 10, 10))
-                                                }
-                                            } else if is_connected {
-                                                let val = module
-                                                    .get_input_buffer(p)
-                                                    .and_then(|b| b.first().copied())
-                                                    .unwrap_or(0.0);
-                                                let brightness = (val.abs() / 10.0).clamp(0.0, 1.0);
-
-                                                let r = (0.0 + 100.0 * brightness) as u8;
-                                                let g = (100.0 + 155.0 * brightness) as u8;
-                                                let b = (0.0 + 100.0 * brightness) as u8;
-
-                                                Color32::from_rgb(r, g, b)
-                                            } else {
-                                                scale_color(Color32::from_rgb(10, 10, 10))
-                                            };
-
-                                            ui.painter().circle_stroke(
-                                                rect.center(),
-                                                5.0 * ctx.zoom,
-                                                Stroke::new(
-                                                    1.0 * ctx.zoom,
-                                                    scale_color(Color32::from_rgb(30, 30, 30)),
-                                                ),
-                                            );
-
-                                            // Draw Bloom/Halo
-                                            if ctx.halo_brightness > 0.0 {
-                                                let max_c = color.r().max(color.g()).max(color.b());
-                                                if max_c > 40 {
-                                                    let brightness_factor = (max_c as f32) / 255.0;
-                                                    let halo_radius = (5.0 * ctx.zoom)
-                                                        + (20.0
-                                                            * ctx.zoom
-                                                            * ctx.halo_brightness
-                                                            * brightness_factor);
-                                                    let alpha = (100.0
-                                                        * ctx.halo_brightness
-                                                        * brightness_factor)
-                                                        as u8;
-                                                    let halo_color =
-                                                        Color32::from_rgba_unmultiplied(
-                                                            color.r(),
-                                                            color.g(),
-                                                            color.b(),
-                                                            alpha,
-                                                        );
-                                                    let transparent_color =
-                                                        Color32::from_rgba_unmultiplied(
-                                                            color.r(),
-                                                            color.g(),
-                                                            color.b(),
-                                                            0,
-                                                        );
-
-                                                    let mut mesh = egui::Mesh::default();
-                                                    let center = rect.center();
-
-                                                    // Center vertex
-                                                    mesh.vertices.push(egui::epaint::Vertex {
-                                                        pos: center,
-                                                        uv: egui::Pos2::ZERO,
-                                                        color: halo_color,
-                                                    });
-
-                                                    let n_steps = 32;
-                                                    for i in 0..n_steps {
-                                                        let angle = (i as f32 / n_steps as f32)
-                                                            * std::f32::consts::TAU;
-                                                        let pos = center
-                                                            + egui::vec2(angle.cos(), angle.sin())
-                                                                * halo_radius;
-                                                        mesh.vertices.push(egui::epaint::Vertex {
-                                                            pos,
-                                                            uv: egui::Pos2::ZERO,
-                                                            color: transparent_color,
-                                                        });
-                                                    }
-
-                                                    for i in 0..n_steps {
-                                                        let next = (i + 1) % n_steps;
-                                                        mesh.add_triangle(
-                                                            0,
-                                                            (i + 1) as u32,
-                                                            (next + 1) as u32,
-                                                        );
-                                                    }
-
-                                                    ui.painter().add(egui::Shape::mesh(mesh));
-                                                }
-                                            }
-
-                                            ui.painter().circle_filled(
-                                                rect.center(),
-                                                5.0 * ctx.zoom,
-                                                color,
-                                            );
-                                            ctx.port_locations.insert((i, true, p), rect.center());
+                                            draw_port_jack(ui, i, p, true, module, ctx);
                                             ui.label(format!("{}", p));
                                         });
                                     }
@@ -444,17 +187,32 @@ pub fn draw_module(
                                                     }
                                                 }
 
+                                                let is_ctrl = ui.input(|i| {
+                                                    i.modifiers.ctrl || i.modifiers.command
+                                                });
+
                                                 if let (Some(cable_index), Some(c)) =
                                                     (last_idx, last_cable)
                                                 {
-                                                    ctx.cable_actions
-                                                        .push(CableAction::Remove(cable_index));
-                                                    *ctx.drag_state = Some(DragState {
-                                                        from_module: c.to_module as usize,
-                                                        from_port: c.to_port as usize,
-                                                        from_is_input: true,
-                                                        color: c.color.clone(),
-                                                    });
+                                                    if is_ctrl {
+                                                        *ctx.drag_state = Some(DragState {
+                                                            from_module: i,
+                                                            from_port: p,
+                                                            from_is_input: false,
+                                                            color: ctx
+                                                                .settings
+                                                                .get_next_cable_color(),
+                                                        });
+                                                    } else {
+                                                        ctx.cable_actions
+                                                            .push(CableAction::Remove(cable_index));
+                                                        *ctx.drag_state = Some(DragState {
+                                                            from_module: c.to_module as usize,
+                                                            from_port: c.to_port as usize,
+                                                            from_is_input: true,
+                                                            color: c.color.clone(),
+                                                        });
+                                                    }
                                                 } else {
                                                     // No existing cable: allow creating a new cable from output
                                                     *ctx.drag_state = Some(DragState {
@@ -1043,19 +801,35 @@ pub fn draw_port_jack(
             }
         }
 
+        let is_ctrl = ui.input(|i| i.modifiers.ctrl || i.modifiers.command);
+        println!("IS_CTRL IS {}", is_ctrl);
+
         if let (Some(cable_index), Some(c)) = (last_idx, last_cable) {
-            ctx.cable_actions.push(CableAction::Remove(cable_index));
-            *ctx.drag_state = Some(DragState {
-                from_module: if is_input { c.from_module as usize } else { c.to_module as usize },
-                from_port: if is_input { c.from_port as usize } else { c.to_port as usize },
-                from_is_input: is_input,
-                color: c.color.clone(),
-            });
-        } else if !is_input {
+            if is_ctrl {
+                *ctx.drag_state = Some(DragState {
+                    from_module: i,
+                    from_port: p,
+                    from_is_input: is_input,
+                    color: ctx.settings.get_next_cable_color(),
+                });
+            } else {
+                ctx.cable_actions.push(CableAction::Remove(cable_index));
+                *ctx.drag_state = Some(DragState {
+                    from_module: if is_input {
+                        c.from_module as usize
+                    } else {
+                        c.to_module as usize
+                    },
+                    from_port: if is_input { c.from_port as usize } else { c.to_port as usize },
+                    from_is_input: !is_input,
+                    color: c.color.clone(),
+                });
+            }
+        } else {
             *ctx.drag_state = Some(DragState {
                 from_module: i,
                 from_port: p,
-                from_is_input: false,
+                from_is_input: is_input,
                 color: ctx.settings.get_next_cable_color(),
             });
         }
