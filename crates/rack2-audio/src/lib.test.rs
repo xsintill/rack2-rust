@@ -20,8 +20,8 @@ fn test_offline_backend() {
     backend.start().unwrap();
 
     // Check captured samples
-    // 10 blocks * 64 samples = 640 samples
-    assert_eq!(backend.captured_samples.len(), blocks * 64);
+    // 10 blocks * 128 samples (stereo interleaved) = 1280 samples
+    assert_eq!(backend.captured_samples.len(), blocks * 128);
 
     backend.stop().unwrap();
 }

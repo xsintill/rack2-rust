@@ -30,8 +30,14 @@ pub trait Module {
     fn input_name(&self, port: usize) -> String {
         format!("Input {}", port + 1)
     }
+    fn short_input_name(&self, port: usize) -> String {
+        format!("{}", port)
+    }
     fn output_name(&self, port: usize) -> String {
         format!("Output {}", port + 1)
+    }
+    fn short_output_name(&self, port: usize) -> String {
+        format!("{}", port)
     }
     fn param_range(&self, _param: usize) -> std::ops::RangeInclusive<f32> {
         0.0..=1.0

@@ -142,7 +142,7 @@ pub fn draw_module(
                                     for p in 0..module.num_inputs() {
                                         ui.horizontal(|ui| {
                                             draw_port_jack(ui, i, p, true, module, ctx);
-                                            ui.label(format!("{}", p));
+                                            ui.label(module.short_input_name(p));
                                         });
                                     }
                                 });
@@ -158,7 +158,7 @@ pub fn draw_module(
                                     ui.label("Out");
                                     for p in 0..module.num_outputs() {
                                         ui.horizontal(|ui| {
-                                            ui.label(format!("{}", p));
+                                            ui.label(module.short_output_name(p));
                                             let (rect, resp) = ui.allocate_exact_size(
                                                 egui::vec2(16.0 * ctx.zoom, 16.0 * ctx.zoom),
                                                 egui::Sense::click_and_drag(),

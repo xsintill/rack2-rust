@@ -60,7 +60,7 @@ fn run(args: &[String], max_loops: u64) {
         #[cfg(not(test))]
         {
             let spec = hound::WavSpec {
-                channels: 1,
+                channels: 2,
                 sample_rate: 44100,
                 bits_per_sample: 32,
                 sample_format: hound::SampleFormat::Float,

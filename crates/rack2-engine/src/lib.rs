@@ -32,7 +32,7 @@ impl Engine {
             modules: Vec::new(),
             module_positions: Vec::new(),
             module_bypassed: Vec::new(),
-            output_buffer: vec![0.0; block_size],
+            output_buffer: vec![0.0; block_size * 2],
             audio_output_module: None,
         }
     }
@@ -56,7 +56,13 @@ impl Engine {
         id
     }
 
-    pub fn set_module_position(&mut self, index: usize, row: usize, hp: usize, smart_rearrange: bool) {
+    pub fn set_module_position(
+        &mut self,
+        index: usize,
+        row: usize,
+        hp: usize,
+        smart_rearrange: bool,
+    ) {
         if index >= self.modules.len() {
             return;
         }
@@ -202,11 +208,21 @@ impl Engine {
         self.module_positions[index] = (row, hp);
     }
 
-    fn find_nearest_free_pos(&self, index: usize, row: usize, start_hp: usize, width: usize) -> (usize, usize) {
+    fn find_nearest_free_pos(
+        &self,
+        index: usize,
+        row: usize,
+        start_hp: usize,
+        width: usize,
+    ) -> (usize, usize) {
         let check_pos = |test_hp: usize| -> bool {
             for i in 0..self.modules.len() {
-                if i == index { continue; }
-                if self.module_positions[i].0 != row { continue; }
+                if i == index {
+                    continue;
+                }
+                if self.module_positions[i].0 != row {
+                    continue;
+                }
                 let p = self.module_positions[i].1;
                 let w = self.modules[i].hp();
                 if p < test_hp + width && test_hp < p + w {
@@ -276,7 +292,14 @@ impl Engine {
         }
     }
 
-    pub fn add_cable(&mut self, from_module: u32, from_port: u32, to_module: u32, to_port: u32, color: String) {
+    pub fn add_cable(
+        &mut self,
+        from_module: u32,
+        from_port: u32,
+        to_module: u32,
+        to_port: u32,
+        color: String,
+    ) {
         self.graph.cables.push(Cable { from_module, from_port, to_module, to_port, color });
     }
 
@@ -487,10 +510,38 @@ impl Engine {
 
             if !is_bypassed {
                 if let Some(module) = modules.get_mut(out_idx) {
-                    if let Some(in_buf) = module.get_input_buffer(0) {
-                        // Take first channel (Mono)
-                        if in_buf.len() >= block_size {
-                            self.output_buffer.copy_from_slice(&in_buf[0..block_size]);
+                    let mut has_l = false;
+                    let mut has_r = false;
+
+                    // Extract Left channel to output buffer (even indices)
+                    if let Some(in_buf_l) = module.get_input_buffer(0) {
+                        if in_buf_l.len() >= block_size {
+                            for (i, &sample) in in_buf_l.iter().enumerate().take(block_size) {
+                                self.output_buffer[i * 2] = sample;
+                            }
+                            has_l = true;
+                        }
+                    }
+
+                    // Extract Right channel to output buffer (odd indices)
+                    if let Some(in_buf_r) = module.get_input_buffer(1) {
+                        if in_buf_r.len() >= block_size {
+                            for (i, &sample) in in_buf_r.iter().enumerate().take(block_size) {
+                                self.output_buffer[i * 2 + 1] = sample;
+                            }
+                            has_r = true;
+                        }
+                    }
+
+                    // If mono (L only), duplicate L to R
+                    if has_l && !has_r {
+                        for i in 0..block_size {
+                            self.output_buffer[i * 2 + 1] = self.output_buffer[i * 2];
+                        }
+                    } else if has_r && !has_l {
+                        // If only R, duplicate R to L
+                        for i in 0..block_size {
+                            self.output_buffer[i * 2] = self.output_buffer[i * 2 + 1];
                         }
                     }
                 }

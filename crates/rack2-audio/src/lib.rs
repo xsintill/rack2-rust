@@ -21,7 +21,7 @@ pub mod offline {
 
     impl<'a> AudioBackend for OfflineBackend<'a> {
         fn start(&mut self) -> Result<(), String> {
-            self.captured_samples.reserve(self.blocks * 64); // Assume default block size for now
+            self.captured_samples.reserve(self.blocks * 128); // Assume default block size (64 frames * 2 channels) for now
             for _ in 0..self.blocks {
                 let block = self.engine.process_block();
                 self.captured_samples.extend_from_slice(block);
@@ -119,31 +119,42 @@ pub mod realtime {
     pub fn fill_audio_buffer(engine: &mut Engine, data: &mut [f32], channels: usize) {
         let mut written = 0;
         while written < data.len() {
-            let block = engine.process_block(); // returns &[f32] of len 64
+            let block = engine.process_block(); // returns &[f32] of len 128 (stereo)
 
-            // Calculate to_write carefully to avoid overflow in stereo
-            let to_write = if channels == 2 {
-                std::cmp::min(block.len(), (data.len() - written) / 2)
-            } else {
-                std::cmp::min(block.len(), data.len() - written)
-            };
+            // Block is stereo interleaved, so it contains 2 channels.
+            // Let's count "frames" instead of samples to avoid confusion.
+            let block_frames = block.len() / 2;
+            let data_frames = (data.len() - written) / channels;
+            let frames_to_write = std::cmp::min(block_frames, data_frames);
 
-            if to_write == 0 {
+            if frames_to_write == 0 {
                 break;
             }
 
-            // Mono expansion to stereo if needed
             if channels == 2 {
-                for i in 0..to_write {
-                    let sample = block[i];
-                    data[written + 2 * i] = sample;
-                    data[written + 2 * i + 1] = sample;
+                // If output device is stereo, we can just copy the interleaved stereo block directly
+                let samples_to_write = frames_to_write * 2;
+                data[written..(written + samples_to_write)]
+                    .copy_from_slice(&block[..samples_to_write]);
+                written += samples_to_write;
+            } else if channels == 1 {
+                // If output device is mono, we mix down L and R or just take L
+                for i in 0..frames_to_write {
+                    let l = block[i * 2];
+                    let r = block[i * 2 + 1];
+                    data[written + i] = (l + r) * 0.5;
                 }
-                written += to_write * 2;
+                written += frames_to_write;
             } else {
-                // Assume mono
-                data[written..(written + to_write)].copy_from_slice(&block[..to_write]);
-                written += to_write;
+                // Handle multi-channel (e.g. 4 channels). Write L and R to first 2, silence to rest.
+                for i in 0..frames_to_write {
+                    data[written + i * channels] = block[i * 2];
+                    data[written + i * channels + 1] = block[i * 2 + 1];
+                    for c in 2..channels {
+                        data[written + i * channels + c] = 0.0;
+                    }
+                }
+                written += frames_to_write * channels;
             }
         }
     }

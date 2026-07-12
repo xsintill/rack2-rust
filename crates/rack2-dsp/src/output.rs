@@ -1,7 +1,7 @@
 use rack2_plugin_api::Module;
 
 pub struct AudioOutput {
-    input_buffer: Vec<f32>,
+    input_buffers: [Vec<f32>; 2],
 }
 
 impl Default for AudioOutput {
@@ -12,7 +12,7 @@ impl Default for AudioOutput {
 
 impl AudioOutput {
     pub fn new() -> Self {
-        Self { input_buffer: vec![0.0; 64] }
+        Self { input_buffers: [vec![0.0; 64], vec![0.0; 64]] }
     }
 }
 
@@ -22,14 +22,16 @@ impl Module for AudioOutput {
     }
 
     fn process_block(&mut self, block_size: usize, _sample_rate: f32) {
-        if self.input_buffer.len() != block_size {
-            self.input_buffer.resize(block_size, 0.0);
+        for buf in &mut self.input_buffers {
+            if buf.len() != block_size {
+                buf.resize(block_size, 0.0);
+            }
         }
         // No processing needed, engine reads input buffer directly
     }
 
     fn num_inputs(&self) -> usize {
-        1
+        2
     }
 
     fn num_outputs(&self) -> usize {
@@ -44,9 +46,25 @@ impl Module for AudioOutput {
         10
     }
 
+    fn input_name(&self, port: usize) -> String {
+        match port {
+            0 => "Left Input".to_string(),
+            1 => "Right Input".to_string(),
+            _ => format!("Input {}", port + 1),
+        }
+    }
+
+    fn short_input_name(&self, port: usize) -> String {
+        match port {
+            0 => "L".to_string(),
+            1 => "R".to_string(),
+            _ => format!("{}", port),
+        }
+    }
+
     fn get_input_buffer(&mut self, port: usize) -> Option<&mut [f32]> {
-        if port == 0 {
-            Some(&mut self.input_buffer)
+        if port < 2 {
+            Some(&mut self.input_buffers[port])
         } else {
             None
         }
